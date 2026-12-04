@@ -63,6 +63,7 @@ impl ServerAdapter for AxumAdapter {
             let listener = crate::connections::GatedListener {
                 inner: TcpListener::from_std(opts.listener)?,
                 gate,
+                events: opts.events.clone(),
             };
             // axum wants a `Sync` service and the boxed one is only `Send`: keep it behind a mutex held just long enough to clone it.
             let shared = Arc::new(Mutex::new(svc));

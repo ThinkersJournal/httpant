@@ -73,6 +73,8 @@ impl ServerAdapter for ActixAdapter {
             opts.connection_gate()?;
             let max_connections = opts.limits.max_connections;
             let local = opts.local_handlers.clone();
+            #[cfg(feature = "tls")]
+            let events = opts.events.clone();
             let header_timeout = opts.limits.header_read_timeout;
             #[cfg(feature = "tls")]
             if let Some(tls) = opts.tls.clone() {
@@ -83,7 +85,7 @@ impl ServerAdapter for ActixAdapter {
                     grace,
                     gate,
                     header_timeout,
-                    local,
+                    (local, events),
                 )
                 .await;
             }

@@ -69,6 +69,7 @@ impl ServerAdapter for PoemAdapter {
             let acceptor = crate::connections::GatedPoemAcceptor {
                 inner: TcpAcceptor::from_std(opts.listener)?,
                 gate,
+                events: opts.events.clone(),
             };
             // poem wants a `Sync` endpoint and the boxed service is only `Send`: keep it behind a mutex held just long enough to clone it.
             let shared = Arc::new(Mutex::new(svc));

@@ -15,13 +15,19 @@ use httpant_core::http::StatusCode;
 use httpant_core::{BoxFuture, BoxService, IntoResponse, Request, Response};
 use tower::ServiceExt;
 
+use crate::ServerEvent;
+use crate::events::Events;
+
 /// Wrap `svc` so a panic becomes `500`. `pass` turns it off (conformance mutant only).
-pub(crate) fn wrap(pass: bool, svc: BoxService) -> BoxService {
+pub(crate) fn wrap(pass: bool, events: Events, svc: BoxService) -> BoxService {
     if pass {
         return svc;
     }
     BoxService::new(tower::service_fn(move |req: Request| {
         let svc = svc.clone();
+        let events = events.clone();
+        let method = req.method().as_str().to_owned();
+        let path = printable(req.uri().path());
         let mut run: BoxFuture<'static, Response> = Box::pin(async move {
             svc.oneshot(req)
                 .await
@@ -32,11 +38,31 @@ pub(crate) fn wrap(pass: bool, svc: BoxService) -> BoxService {
                 // Unwind safety: the future is not polled again after it panicked, only dropped.
                 match catch_unwind(AssertUnwindSafe(|| run.as_mut().poll(cx))) {
                     Ok(poll) => poll,
-                    Err(_) => Poll::Ready(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+                    Err(_) => {
+                        events.emit(&ServerEvent::HandlerPanicked {
+                            method: method.clone(),
+                            path: path.clone(),
+                        });
+                        Poll::Ready(StatusCode::INTERNAL_SERVER_ERROR.into_response())
+                    }
                 }
             })
             .await;
             Ok::<_, Infallible>(res)
         }
     }))
+}
+
+/// A client-supplied path made safe to write into a log line.
+fn printable(path: &str) -> String {
+    path.bytes()
+        .take(256)
+        .map(|b| {
+            if b.is_ascii_graphic() {
+                char::from(b)
+            } else {
+                '?'
+            }
+        })
+        .collect()
 }
