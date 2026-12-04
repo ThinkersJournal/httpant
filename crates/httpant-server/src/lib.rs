@@ -19,6 +19,7 @@ mod idle;
 mod interim;
 mod limits;
 mod local;
+mod panics;
 #[cfg(feature = "poem")]
 mod poem_adapter;
 #[cfg(all(feature = "poem", feature = "tls"))]

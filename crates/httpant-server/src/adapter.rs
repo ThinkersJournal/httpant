@@ -31,6 +31,7 @@ pub struct ServeOptions {
     /// The routes whose handlers are not `Send`; an adapter that runs them installs them on each worker thread, see [`LocalHandlers`](crate::LocalHandlers).
     pub local_handlers: crate::LocalHandlers,
     pass_interim: bool,
+    pass_panics: bool,
     /// Terminate TLS on `listener` with this acceptor (feature `tls`). Adapters whose [`Capabilities::tls`] is not `Yes` are refused before they start.
     #[cfg(feature = "tls")]
     pub tls: Option<crate::TlsAcceptor>,
@@ -49,6 +50,7 @@ impl ServeOptions {
             h2c: false,
             local_handlers: crate::LocalHandlers::new(),
             pass_interim: false,
+            pass_panics: false,
             #[cfg(feature = "tls")]
             tls: None,
             grace: Grace::new(Some(DEFAULT_SHUTDOWN_GRACE)),
@@ -67,6 +69,13 @@ impl ServeOptions {
     /// [`Capabilities::local_handlers`](httpant_core::Capabilities) is `Yes` may be given any (`Server` checks, with [`require_local_handlers`](crate::require_local_handlers)).
     pub fn local_handlers(mut self, local: crate::LocalHandlers) -> Self {
         self.local_handlers = local;
+        self
+    }
+
+    /// Leave a handler's panic to the web library instead of answering `500`. Only for the conformance suite's mutant.
+    #[doc(hidden)]
+    pub fn pass_handler_panics(mut self) -> Self {
+        self.pass_panics = true;
         self
     }
 
@@ -145,7 +154,10 @@ impl ServeOptions {
                         self.trusted_proxies.clone(),
                         crate::redirect::wrap(
                             self.https_redirect.clone(),
-                            crate::interim::wrap(self.pass_interim, svc),
+                            crate::interim::wrap(
+                                self.pass_interim,
+                                crate::panics::wrap(self.pass_panics, svc),
+                            ),
                         ),
                     ),
                 )),

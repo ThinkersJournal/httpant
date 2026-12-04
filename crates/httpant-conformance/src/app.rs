@@ -37,6 +37,11 @@ async fn status(req: Request) -> StatusCode {
         .unwrap_or(StatusCode::BAD_REQUEST)
 }
 
+/// `/panic`: a handler with a bug.
+async fn panics() -> &'static str {
+    panic!("conformance: this handler panics on purpose")
+}
+
 async fn cookies() -> Response {
     let mut res = "cookies".into_response();
     res.headers_mut()
@@ -186,6 +191,7 @@ pub fn app_with_gates() -> (App, Gates) {
         .route(propfind, "/m", echo_method)
         .route(Method::TRACE, "/m", echo_method)
         .get("/status/:code", status)
+        .get("/panic", panics)
         .get("/cookies", cookies)
         .get("/hdr", raw_header)
         .post("/echo", echo_body)

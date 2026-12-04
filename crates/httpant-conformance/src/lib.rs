@@ -19,6 +19,7 @@ mod interim_case;
 mod live;
 mod local_case;
 mod mutants;
+mod panic_case;
 pub mod raw;
 mod subject;
 mod tls_case;
@@ -62,7 +63,7 @@ impl std::fmt::Debug for Case {
 }
 
 /// The sixteen cases. 1-7 are the old `web-server-abstraction` defects restated as tests (survey, "conformance suite's first failing cases").
-pub const CASES: [Case; 25] = [
+pub const CASES: [Case; 26] = [
     Case {
         number: 1,
         id: "method-fidelity",
@@ -257,6 +258,13 @@ pub const CASES: [Case; 25] = [
         mutants: &[Mutant::PassInterimStatuses],
         run: interim_case::interim_statuses,
     },
+    Case {
+        number: 26,
+        id: "handler-panics",
+        requirement: "a handler that panics is answered `500` with no body on every adapter, every time, and the server goes on serving",
+        mutants: &[Mutant::PassHandlerPanics],
+        run: panic_case::handler_panics,
+    },
 ];
 
 /// Run every case against `subject`: `(case number, result)` for each.
@@ -348,6 +356,7 @@ mod tests {
             Mutant::LocalNoRedirect,
             Mutant::LocalNoGrace,
             Mutant::PassInterimStatuses,
+            Mutant::PassHandlerPanics,
         ];
         for m in all {
             let users = CASES.iter().filter(|c| c.mutants.contains(&m)).count();
@@ -432,6 +441,26 @@ mod tests {
     case_test!(case_23_header_read_timeout, 22);
     case_test!(case_24_local_handlers, 23);
     case_test!(case_25_interim_statuses, 24);
+    case_test!(case_26_handler_panics, 25);
+
+    /// Case 26 on each adapter by itself, so one that fails does not hide what the others do.
+    #[tokio::test]
+    async fn case_26_on_every_adapter() {
+        let mut failed = Vec::new();
+        for subject in &adapters() {
+            if let Err(e) = CASES[25].run(subject.as_ref()).await {
+                failed.push(format!("{}: {e}", subject.name()));
+            }
+        }
+        assert!(
+            failed.is_empty(),
+            "{}",
+            failed.join(
+                "
+"
+            )
+        );
+    }
 
     /// The pass-through mutant must fail case 25 because a handler's 1xx reached the library (and, on the reference, the client) as given.
     #[tokio::test]
