@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.3] - 2026-12-04
+
+With `salvo_core` 1.2 or newer, the salvo adapter's HTTP/2 (TLS and cleartext) needs `salvo_core/http2-cleartext`; the `http2` feature now enables
+it; before this version a fresh resolve with `salvo` and `http2` lost HTTP/2; workaround for older versions: `cargo update -p salvo_core --precise
+1.0.1`. The `salvo` feature now needs `salvo_core` 1.2.2 or newer. Cleartext HTTP/2 is still refused unless `h2c(true)`.
+
 ## [0.9.2] - 2026-11-25
 
 The `portfolio` job now calls `ciresnave/coderipper/.github/workflows/portfolio.yml@467fd259` (CODERIPPER_VERSION 0.48.1) instead of `dc45e363`. One-line CI change, no code touched; verified by the advisory job at the new pin.
