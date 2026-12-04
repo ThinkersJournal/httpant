@@ -336,7 +336,8 @@ impl Server {
         self.route(Method::POST, path, handler)
     }
 
-    /// Wrap everything added so far in a Tower layer; the last layer added sees the request first.
+    /// Wrap the whole router in a Tower layer, including routes added after this call and the `404` / `405` answers; the last layer added sees
+    /// the request first.
     pub fn layer<L>(mut self, layer: L) -> Self
     where
         L: tower::Layer<BoxService> + Send + 'static,

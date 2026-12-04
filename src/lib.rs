@@ -14,3 +14,7 @@ pub use httpant_server::{RunningServer, ServeOptions, Server, ServerAdapter};
 
 // Everything the two halves share: the `http` crate's types, `Body`, `Error` and `Result`, `IntoResponse`, `Handler`, `Router`, `Capabilities`.
 pub use httpant_core::*;
+
+/// Running HTTPAnt in production: routing, errors, shutdown, layers, limits, TLS and what is not offered.
+#[doc = include_str!("guide.md")]
+pub mod guide {}

@@ -775,7 +775,10 @@ dependencies = [
  "httpant-client",
  "httpant-core",
  "httpant-server",
+ "rcgen",
+ "serde",
  "tokio",
+ "tower",
 ]
 
 [[package]]

@@ -60,6 +60,9 @@ fn main() {
 }
 ```
 
+Past the first program: the [production guide](https://docs.rs/httpant/latest/httpant/guide/) ([source](https://github.com/ThinkersJournal/httpant/blob/main/src/guide.md)):
+routing, errors, shutting down on a signal, layers, limits, TLS, and what is not offered.
+
 ## What you get
 
 Every web library sits behind the same **conformance suite** (26 server cases and 9 client cases over real sockets, each with deliberately broken adapters it must catch),
