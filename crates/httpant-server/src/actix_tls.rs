@@ -93,21 +93,25 @@ pub(crate) async fn serve(
     grace: Grace,
     gate: crate::ConnectionGate,
     header_timeout: std::time::Duration,
-    local: crate::LocalHandlers,
+    (local, events): (crate::LocalHandlers, crate::events::Events),
 ) -> Result<RunningServer> {
     listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
     let tcp = TcpListener::from_std(listener)?;
     let (ready_tx, mut ready_rx) = mpsc::channel::<Ready>(128);
     let accepting = tokio::spawn(async move {
+        let mut backoff = crate::events::AcceptBackoff::new();
         loop {
             // A slot first, then the accept: at the connection limit nothing is accepted and clients wait in the OS queue.
             let permit = gate.admit().await;
-            let Ok((stream, peer)) = tcp.accept().await else {
-                // Out of descriptors or a reset on accept: back off briefly rather than spin.
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                continue;
+            let (stream, peer) = match tcp.accept().await {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    backoff.failed(&events, &e).await;
+                    continue;
+                }
             };
+            backoff = crate::events::AcceptBackoff::new();
             let (tls, ready_tx) = (tls.clone(), ready_tx.clone());
             tokio::spawn(async move {
                 if let Ok(stream) = tls.accept(stream).await {

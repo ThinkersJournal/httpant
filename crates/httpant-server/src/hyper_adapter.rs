@@ -68,11 +68,13 @@ impl ServerAdapter for HyperAdapter {
             #[cfg(all(feature = "tls", feature = "http2"))]
             let tls = tls.map(|t| t.alpn_protocols(&[b"h2", b"http/1.1"]));
             let h2c = opts.h2c;
+            let events = opts.events.clone();
             let header_timeout = opts.limits.header_read_timeout;
             let (stop, mut stopped) = oneshot::channel::<()>();
             let task = tokio::spawn(async move {
                 let (drain, draining) = watch::channel(false);
                 let mut conns = JoinSet::new();
+                let mut backoff = crate::events::AcceptBackoff::new();
                 'accept: loop {
                     // A slot first, then the accept: at the connection limit nothing is accepted and clients wait in the OS queue.
                     let permit = loop {
@@ -85,7 +87,16 @@ impl ServerAdapter for HyperAdapter {
                     tokio::select! {
                         _ = &mut stopped => break 'accept,
                         accepted = listener.accept() => {
-                            let Ok((stream, peer)) = accepted else { continue };
+                            let (stream, peer) = match accepted {
+                                Ok(accepted) => accepted,
+                                Err(e) => {
+                                    tokio::select! {
+                                        _ = &mut stopped => break 'accept,
+                                        () = backoff.failed(&events, &e) => continue,
+                                    }
+                                }
+                            };
+                            backoff = crate::events::AcceptBackoff::new();
                             let svc = svc.clone();
                             let draining = draining.clone();
                             #[cfg(feature = "tls")]

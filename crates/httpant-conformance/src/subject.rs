@@ -62,6 +62,8 @@ pub struct Setup {
     pub https_redirect: Option<httpant_server::HttpsRedirect>,
     /// Do not turn a handler's `1xx` into `500` (case 25's mutant only).
     pub pass_interim: bool,
+    /// Do not turn a handler's panic into `500` (case 26's mutant only).
+    pub pass_panics: bool,
 }
 
 impl Default for Setup {
@@ -75,6 +77,7 @@ impl Default for Setup {
             challenge: None,
             https_redirect: None,
             pass_interim: false,
+            pass_panics: false,
         }
     }
 }
@@ -94,6 +97,11 @@ fn options(listener: std::net::TcpListener, setup: Setup) -> ServeOptions {
     };
     let opts = if setup.pass_interim {
         opts.pass_interim_statuses()
+    } else {
+        opts
+    };
+    let opts = if setup.pass_panics {
+        opts.pass_handler_panics()
     } else {
         opts
     };
@@ -198,6 +206,7 @@ impl Subject for MutantSubject {
             Mutant::LocalNoGrace => setup.grace = None,
             // A handler's 1xx is passed to the library as the handler gave it.
             Mutant::PassInterimStatuses => setup.pass_interim = true,
+            Mutant::PassHandlerPanics => setup.pass_panics = true,
             // Accepts the HTTP/2 preface whether or not it was asked to.
             Mutant::H2cOnByDefault => setup.h2c = true,
             // Asked for h2c, serves HTTP/1.1 only.

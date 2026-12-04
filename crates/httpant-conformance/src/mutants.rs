@@ -94,6 +94,8 @@ pub enum Mutant {
     LocalNoGrace,
     /// A handler's `1xx` status is passed to the web library as given, not turned into `500`.
     PassInterimStatuses,
+    /// A handler's panic is left to the web library, not turned into `500`.
+    PassHandlerPanics,
 }
 
 impl Mutant {
@@ -174,6 +176,7 @@ impl Mutant {
             Mutant::LocalNoRedirect => "local-no-redirect",
             Mutant::LocalNoGrace => "local-no-grace",
             Mutant::PassInterimStatuses => "pass-interim-statuses",
+            Mutant::PassHandlerPanics => "pass-handler-panics",
         }
     }
 }
@@ -203,6 +206,7 @@ pub fn apply(mutant: Mutant, svc: BoxService) -> BoxService {
         | Mutant::LocalNoRedirect
         | Mutant::LocalNoGrace
         | Mutant::PassInterimStatuses
+        | Mutant::PassHandlerPanics
         | Mutant::ServeTlsInClear
         | Mutant::OffersH2WithoutServingIt
         | Mutant::H2cOnByDefault

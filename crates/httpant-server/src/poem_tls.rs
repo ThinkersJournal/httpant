@@ -31,7 +31,7 @@ impl TlsPoemAcceptor {
         let accepting = tokio::spawn(async move {
             loop {
                 let Ok((stream, local, remote, _scheme)) = tcp.accept().await else {
-                    // Out of descriptors or a reset on accept: back off briefly rather than spin.
+                    // The gated acceptor retries, backs off and reports by itself; this is for an error it might one day pass on.
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                     continue;
                 };

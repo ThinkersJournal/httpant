@@ -79,6 +79,7 @@ impl ServerAdapter for SalvoAdapter {
             let acceptor = crate::connections::GatedSalvoAcceptor {
                 inner: acceptor,
                 gate,
+                events: opts.events.clone(),
             };
             #[cfg(feature = "tls")]
             if let Some(tls) = opts.tls.clone() {

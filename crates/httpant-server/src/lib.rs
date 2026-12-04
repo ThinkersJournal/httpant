@@ -13,12 +13,14 @@ mod challenge;
 mod connections;
 mod drain;
 mod edge;
+mod events;
 mod grace;
 mod hyper_adapter;
 mod idle;
 mod interim;
 mod limits;
 mod local;
+mod panics;
 #[cfg(feature = "poem")]
 mod poem_adapter;
 #[cfg(all(feature = "poem", feature = "tls"))]
@@ -51,6 +53,7 @@ pub use axum_adapter::AxumAdapter;
 pub use challenge::{CHALLENGE_PREFIX, ChallengeResponder};
 pub use connections::{ConnectionGate, ConnectionPermit};
 pub use edge::{BadProxy, Origin, PeerAddr, Scheme, TrustedProxies};
+pub use events::{ServerEvent, ServerEvents};
 pub use grace::{DEFAULT_SHUTDOWN_GRACE, Grace};
 pub use httpant_core as core;
 use httpant_core::http::Method;
@@ -138,6 +141,7 @@ pub struct Server {
     challenge: Option<Arc<dyn ChallengeResponder>>,
     https_redirect: Option<HttpsRedirect>,
     h2c: bool,
+    events: events::Events,
     #[cfg(feature = "tls")]
     tls: Option<TlsAcceptor>,
 }
@@ -162,6 +166,7 @@ impl Server {
             challenge: None,
             https_redirect: None,
             h2c: false,
+            events: events::Events::default(),
             #[cfg(feature = "tls")]
             tls: None,
         }
@@ -211,6 +216,7 @@ impl Server {
             challenge: None,
             https_redirect: None,
             h2c: false,
+            events: events::Events::default(),
             #[cfg(feature = "tls")]
             tls: None,
         }
@@ -248,6 +254,13 @@ impl Server {
     /// [`Error::H2cNotSupported`]; it never serves HTTP/1.1 where h2c was asked for. Needs the `http2` feature; see `docs/H2C-POLICY.md`.
     pub fn h2c(mut self, on: bool) -> Self {
         self.h2c = on;
+        self
+    }
+
+    /// Report failures that would otherwise be silent (a failed accept, a handler panic) to `sink`, see [`ServerEvents`] and
+    /// [`ServerEvent`] for what each adapter can report. The last sink given is the one used.
+    pub fn on_event(mut self, sink: impl ServerEvents) -> Self {
+        self.events = events::Events::new(sink);
         self
     }
 
@@ -364,6 +377,8 @@ impl Server {
             .limits(limits)
             .trusted_proxies(proxies)
             .h2c(self.h2c);
+        let mut opts = opts;
+        opts.events = self.events.clone();
         let opts = match self.challenge.clone() {
             Some(responder) => opts.acme_challenge(responder),
             None => opts,

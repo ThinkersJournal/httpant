@@ -138,17 +138,24 @@ mod held_io {
 pub(crate) struct GatedListener<L> {
     pub(crate) inner: L,
     pub(crate) gate: ConnectionGate,
+    pub(crate) events: crate::events::Events,
 }
 
 #[cfg(feature = "axum")]
-impl<L: axum::serve::Listener> axum::serve::Listener for GatedListener<L> {
-    type Io = Held<L::Io>;
-    type Addr = L::Addr;
+impl axum::serve::Listener for GatedListener<tokio::net::TcpListener> {
+    type Io = Held<tokio::net::TcpStream>;
+    type Addr = std::net::SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         let permit = self.gate.admit().await;
-        let (io, addr) = self.inner.accept().await;
-        (Held::new(io, permit), addr)
+        // Not axum's own `Listener::accept`, which retries by itself and reports nothing to HTTPAnt.
+        let mut backoff = crate::events::AcceptBackoff::new();
+        loop {
+            match self.inner.accept().await {
+                Ok((io, addr)) => return (Held::new(io, permit), addr),
+                Err(e) => backoff.failed(&self.events, &e).await,
+            }
+        }
     }
 
     fn local_addr(&self) -> std::io::Result<Self::Addr> {
@@ -161,6 +168,7 @@ impl<L: axum::serve::Listener> axum::serve::Listener for GatedListener<L> {
 pub(crate) struct GatedPoemAcceptor<A> {
     pub(crate) inner: A,
     pub(crate) gate: ConnectionGate,
+    pub(crate) events: crate::events::Events,
 }
 
 #[cfg(feature = "poem")]
@@ -180,8 +188,15 @@ impl<A: poem::listener::Acceptor> poem::listener::Acceptor for GatedPoemAcceptor
         poem::http::uri::Scheme,
     )> {
         let permit = self.gate.admit().await;
-        let (io, local, remote, scheme) = self.inner.accept().await?;
-        Ok((Held::new(io, permit), local, remote, scheme))
+        let mut backoff = crate::events::AcceptBackoff::new();
+        loop {
+            match self.inner.accept().await {
+                Ok((io, local, remote, scheme)) => {
+                    return Ok((Held::new(io, permit), local, remote, scheme));
+                }
+                Err(e) => backoff.failed(&self.events, &e).await,
+            }
+        }
     }
 }
 
@@ -190,6 +205,7 @@ impl<A: poem::listener::Acceptor> poem::listener::Acceptor for GatedPoemAcceptor
 pub(crate) struct GatedSalvoAcceptor<A> {
     pub(crate) inner: A,
     pub(crate) gate: ConnectionGate,
+    pub(crate) events: crate::events::Events,
 }
 
 #[cfg(feature = "salvo")]
@@ -210,6 +226,13 @@ where
         fuse_policy: Option<salvo_core::fuse::ArcFusePolicy>,
     ) -> std::io::Result<salvo_core::conn::Accepted<Self::Coupler, Self::Stream>> {
         let permit = self.gate.admit().await;
+        let mut backoff = crate::events::AcceptBackoff::new();
+        let accepted = loop {
+            match self.inner.accept(fuse_policy.clone()).await {
+                Ok(accepted) => break accepted,
+                Err(e) => backoff.failed(&self.events, &e).await,
+            }
+        };
         let salvo_core::conn::Accepted {
             stream,
             fuse_config,
@@ -218,7 +241,7 @@ where
             remote_addr,
             http_scheme,
             ..
-        } = self.inner.accept(fuse_policy).await?;
+        } = accepted;
         Ok(salvo_core::conn::Accepted {
             coupler: salvo_core::conn::tcp::TcpCoupler::new(),
             stream: Held::new(stream, permit),

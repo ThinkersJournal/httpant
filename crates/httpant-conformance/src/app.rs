@@ -37,6 +37,21 @@ async fn status(req: Request) -> StatusCode {
         .unwrap_or(StatusCode::BAD_REQUEST)
 }
 
+/// `/panic`: a handler with a bug.
+async fn panics() -> &'static str {
+    panic!("conformance: this handler panics on purpose")
+}
+
+/// `/stream-panic`: a streaming body with a bug: "one", then a panic.
+async fn stream_panics() -> Response {
+    let frames = futures_util::stream::unfold(0u8, |sent| async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(sent == 0, "conformance: this body stream panics on purpose");
+        Some((Ok::<_, Infallible>(Frame::data(Bytes::from("one"))), 1))
+    });
+    Response::new(Body::new(StreamBody::new(Box::pin(frames))))
+}
+
 async fn cookies() -> Response {
     let mut res = "cookies".into_response();
     res.headers_mut()
@@ -186,6 +201,8 @@ pub fn app_with_gates() -> (App, Gates) {
         .route(propfind, "/m", echo_method)
         .route(Method::TRACE, "/m", echo_method)
         .get("/status/:code", status)
+        .get("/panic", panics)
+        .get("/stream-panic", stream_panics)
         .get("/cookies", cookies)
         .get("/hdr", raw_header)
         .post("/echo", echo_body)

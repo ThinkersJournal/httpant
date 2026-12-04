@@ -51,7 +51,7 @@ httpant-client.workspace = true
 serde_json.workspace = true
 futures-util.workspace = true
 http-body-util.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-util"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-util", "test-util"] }
 rcgen.workspace = true
 hyper = { workspace = true, features = ["client", "http2"] }
 hyper-util = { workspace = true, features = ["tokio"] }
