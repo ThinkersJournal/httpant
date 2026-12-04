@@ -18,3 +18,7 @@ pub use httpant_core::*;
 /// Running HTTPAnt in production: routing, errors, shutdown, layers, limits, TLS and what is not offered.
 #[doc = include_str!("guide.md")]
 pub mod guide {}
+
+/// Moving from `web-server-abstraction`, and what to check between releases.
+#[doc = include_str!("upgrading.md")]
+pub mod upgrading {}

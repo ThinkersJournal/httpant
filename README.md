@@ -104,7 +104,7 @@ Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum support
 
 ## Coming from `web-server-abstraction`
 
-That crate (1.0.x) is end of life, and security fixes go here only. Its known defects, with the evidence:
+That crate (1.0.x) is end of life, and security fixes go here only. How to move: [upgrading](https://github.com/ThinkersJournal/httpant/blob/main/src/upgrading.md). Its known defects, with the evidence:
 [docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).
 
 ## Licence
