@@ -11,6 +11,10 @@ keywords = ["http", "client", "hyper", "abstraction"]
 categories = ["web-programming::http-client", "network-programming"]
 description = "HTTPAnt client half: the Client builder, the ClientAdapter trait and the hyper-util reference adapter"
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [features]
 # https:// URLs: rustls (ring) with the bundled Mozilla roots. Off by default; without it an https URL is an error that names this feature.
 https = ["dep:hyper-rustls", "dep:rustls", "dep:webpki-roots", "dep:rustls-native-certs"]

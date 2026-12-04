@@ -11,6 +11,10 @@ keywords = ["http", "server", "hyper", "axum", "tls"]
 categories = ["web-programming::http-server", "network-programming"]
 description = "HTTPAnt server half: the Server builder, the ServerAdapter trait and the hyper reference adapter"
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [features]
 # Adapters other than the hyper reference are opt-in: a user pays only for the framework they pick.
 axum = ["dep:axum"]

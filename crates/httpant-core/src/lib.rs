@@ -4,6 +4,8 @@
 //! The request, response, method, status, header and URI types are the [`http`] crate's, re-exported unchanged, so the information the old
 //! `web-server-abstraction` adapters lost at the framework boundary has no way to be lost here. On top of the types: a [`Router`] with
 //! `:name` / `*rest` paths and exact-method matching, a [`Handler`] trait, and Tower layers ([`layer_fn`]). Adapters live in `httpant-server`.
+#![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod body;
 mod capabilities;

@@ -15,6 +15,10 @@ categories = ["web-programming::http-server", "web-programming::http-client", "n
 # Only what a user of the crate needs; the rest of the repository (docs, ROADMAP, HANDOFF, CI files, the member crates) is not shipped with it.
 include = ["src/**", "examples/**", "README.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml"]
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [features]
 # The hyper adapter is always there. Each other web library is opt-in, so you pay compile time only for the one you pick.
 axum = ["httpant-server/axum"]
