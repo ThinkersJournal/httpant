@@ -100,6 +100,18 @@ jobs:
       - name: cargo check on the minimum version, https on
         run: cargo check --locked -p httpant -p httpant-client --features httpant/https,httpant-client/https --all-targets
 
+  # The public API against the newest published version. Not a required check: a PR that means to break the API shows red here, and says so
+  # in its changelog fragment (`kind: **BREAKING**`).
+  semver:
+    name: Public API (cargo semver-checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Pinned to a full commit SHA (the tag v2.10, read from the action's repository on 2026-12-04).
+      - uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        with:
+          exclude: httpant-conformance, httpant-bench
+
   deny:
     name: cargo deny (advisories, licences, bans, sources)
     runs-on: ubuntu-latest

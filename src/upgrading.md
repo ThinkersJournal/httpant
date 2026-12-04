@@ -13,7 +13,8 @@ counterpart here.
 | `WebServer::with_axum_adapter()` and the like | `Server::with_adapter("axum")?` with the cargo feature |
 | `with_rocket_adapter()` | none: rocket is not supported |
 | `.route(path, HttpMethod::GET, handler)` | `.route(Method::GET, path, handler)` or `.get(path, handler)` |
-| `.put(..)`, `.delete(..)`, `.patch(..)` and the like | `.route(Method::PUT, path, handler)` |
+| `.put(..)`, `.patch(..)`, `.delete(..)` | the same names |
+| `.head(..)`, `.options(..)`, `.trace(..)`, `.connect(..)` | `.route(Method::OPTIONS, path, handler)` and the like |
 | `.middleware(..)` | [`.layer(..)`](crate::Server::layer) with a Tower layer |
 | `server.bind(addr).await?.run().await?` | `let running = server.bind(addr).await?;` then see below |
 | handler returns `Result<Response>` | handler returns anything [`IntoResponse`](crate::IntoResponse) |
@@ -29,16 +30,16 @@ Differences that compile and then behave differently:
 - **Limits apply by default** (2 MiB body, and others): see [`Limits`](crate::server::Limits).
 - **Paths match exactly.** `/a` and `/a/` differ on every adapter, including poem, where the old crate trimmed the slash.
 
-The new shape, with a path capture, a method other than `GET` or `POST`, and a status of your own:
+The new shape, with a path capture, a `PUT` route and a status of your own:
 
 ```rust
-use httpant::http::{Method, StatusCode};
+use httpant::http::StatusCode;
 use httpant::{Client, PathParams, Server};
 
 #[tokio::main]
 async fn main() -> httpant::Result<()> {
     let server = Server::new()
-        .route(Method::PUT, "/users/:id", |params: PathParams| async move {
+        .put("/users/:id", |params: PathParams| async move {
             (StatusCode::CREATED, format!("user {}", params.get("id").unwrap_or("")))
         })
         .bind("127.0.0.1:0")

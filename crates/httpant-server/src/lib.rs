@@ -336,18 +336,32 @@ impl Server {
         self.route(Method::POST, path, handler)
     }
 
+    /// `PUT`.
+    pub fn put<M>(self, path: &str, handler: impl Handler<M>) -> Self {
+        self.route(Method::PUT, path, handler)
+    }
+
+    /// `PATCH`.
+    pub fn patch<M>(self, path: &str, handler: impl Handler<M>) -> Self {
+        self.route(Method::PATCH, path, handler)
+    }
+
+    /// `DELETE`.
+    pub fn delete<M>(self, path: &str, handler: impl Handler<M>) -> Self {
+        self.route(Method::DELETE, path, handler)
+    }
+
     /// Wrap the whole router in a Tower layer, including routes added after this call and the `404` / `405` answers; the last layer added sees
-    /// the request first.
+    /// the request first. The layer's service may answer with any body of bytes, so the `tower-http` timeout, trace, CORS and compression
+    /// layers apply as they are. A [`TimeoutLayer`](https://docs.rs/tower-http/latest/tower_http/timeout/) is how a handler's time is bounded.
     pub fn layer<L>(mut self, layer: L) -> Self
     where
         L: tower::Layer<BoxService> + Send + 'static,
-        L::Service: tower::Service<
-                httpant_core::Request,
-                Response = httpant_core::Response,
-                Error = std::convert::Infallible,
-            > + Clone
+        L::Service: tower::Service<httpant_core::Request, Error = std::convert::Infallible>
+            + Clone
             + Send
             + 'static,
+        <L::Service as tower::Service<httpant_core::Request>>::Response: httpant_core::IntoResponse,
         <L::Service as tower::Service<httpant_core::Request>>::Future: Send + 'static,
     {
         self.layers.push(layer_fn(layer));

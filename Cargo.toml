@@ -101,4 +101,6 @@ serde_json = "1"
 serde_urlencoded = "0.7"
 tokio = "1"
 tower = { version = "0.5", default-features = false, features = ["util"] }
+# Dev only: the layers a user is likely to apply, held by crates/httpant-server/tests/layers.rs.
+tower-http = { version = "0.7", default-features = false, features = ["timeout", "trace", "cors", "compression-gzip"] }
 futures-util = { version = "0.3", default-features = false }

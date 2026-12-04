@@ -88,7 +88,17 @@ impl Body {
         B: http_body::Body<Data = Bytes> + Send + 'static,
         B::Error: Into<BoxError>,
     {
-        Self(body.map_err(Into::into).boxed_unsync())
+        // A `Body` given back (every `Response` that goes through `IntoResponse`) is kept, not boxed a second time.
+        let mut slot = Some(body);
+        if let Some(same) = (&mut slot as &mut dyn std::any::Any).downcast_mut::<Option<Body>>()
+            && let Some(body) = same.take()
+        {
+            return body;
+        }
+        match slot {
+            Some(body) => Self(body.map_err(Into::into).boxed_unsync()),
+            None => unreachable!("the slot is only emptied on the path that returns"),
+        }
     }
 
     /// Read the whole body, failing with [`Error::BodyTooLarge`] as soon as more than `limit` bytes are seen or announced.

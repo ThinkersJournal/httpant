@@ -37,8 +37,8 @@ Status: `next` (do now, in this order), `later`, `blocked` (needs a decision or 
 | 30 | A production guide with examples that CI runs | **done** (branch `docs-and-guide`) | `src/guide.md`, the `httpant::guide` module: every block is a doctest (TLS ones in a CI step with `tls,https`; the signal block compile-only). Found that the `Server::layer` doc was wrong (it wraps routes added later too) and fixed it. |
 | 31 | Threat and security note | **done** (branch `docs-and-guide`) | `SECURITY.md`, "What HTTPAnt defends, and what is yours". Not set or tested, and said so there: write timeout, request smuggling, HTTP/2 flood limits. |
 | 32 | Upgrade path | **done** (branch `docs-and-guide`) | `src/upgrading.md`, the `httpant::upgrading` module, its example a doctest. Old names checked against the published `web-server-abstraction` 1.0.2 source. |
-| 33 | Request time limit, and which middleware really applies | next | No limit on how long a handler runs. The design offers `tower-http` through `.layer()`; no test applies one. Run timeout, trace, cors and compression layers, then document or fix. |
-| 34 | Smaller gaps | next | `CONTRIBUTING.md` still describes `web-server-abstraction`; `Server` has no `put`/`delete`/`patch` helpers (the client does); CI has no semver check. |
+| 33 | Request time limit, and which middleware really applies | **done** (branch `docs-and-guide`) | `.layer()` did not accept `tower-http` trace or compression (the response body type differs); fixed, and `tests/layers.rs` applies all four layers on every adapter. No request time limit by default: `TimeoutLayer` bounds time to the response head. Section 9 of the design also promises a `.native(..)` escape hatch that does not exist. |
+| 34 | Smaller gaps | **done** (branch `docs-and-guide`) | `Server::put/patch/delete`, `Router::patch`, `CONTRIBUTING.md` rewritten, a non-required `cargo semver-checks` CI job. |
 
 ## First-release gate (EXPECTATIONS 6.24: easy is the product)
 

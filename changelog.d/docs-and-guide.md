@@ -7,3 +7,7 @@ A production guide (`httpant::guide`) whose examples CI compiles and runs. The `
 a layer wraps every route, including those added after the call.
 `SECURITY.md` now says what is defended by default, per adapter, and what is the caller's job.
 An upgrade guide (`httpant::upgrading`): from `web-server-abstraction`, and what to check between published releases.
+`.layer()` now accepts layers that answer with another body type, so `tower-http`'s trace and compression layers apply (they did not
+compile before); any `http::Response` with a body of bytes is now `IntoResponse`. A test applies timeout, trace, CORS and compression on
+every adapter. `Server` gains `put`, `patch` and `delete`, and `Router` gains `patch`. `CONTRIBUTING.md` described the old crate and is
+rewritten. CI compares the public API with the published one (`cargo semver-checks`).

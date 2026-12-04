@@ -33,9 +33,9 @@ On axum and poem, idle clients can fill the connection slots: put a proxy with i
 
 ### Server: your job
 
-- **Time limit for a whole request or handler:** there is none. Bound your slow calls.
+- **Time limit for a handler:** none by default. `tower-http`'s `TimeoutLayer` through `.layer()` bounds the time until the response head; a body still streaming is not bounded by it.
 - **Slow readers:** HTTPAnt sets no write timeout.
-- **Rate limits, per-client limits, authentication, authorisation, CSRF, CORS, security headers:** not provided.
+- **Rate limits, per-client limits, authentication, authorisation, CSRF, CORS, security headers:** not provided (Tower layers apply through `.layer()`).
 - **Certificates:** issuing, storing, renewing and revoking them is your `CertSource`'s job. The server asks for no client certificate.
 - **Trusted proxies:** list only proxies that overwrite or append the forwarded headers.
 - **Cleartext HTTP/2:** off by default, except on **warp** with the `http2` feature, which accepts it and cannot be told not to. Behind a proxy that inspects only HTTP/1.1, that matters.

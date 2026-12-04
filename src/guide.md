@@ -19,7 +19,6 @@ needs the body takes the `Request`. Shared state is whatever the closure capture
 ```rust
 use std::sync::Arc;
 
-use httpant::http::Method;
 use httpant::{Client, Path, PathParams, Query, Request, Server};
 
 #[derive(serde::Deserialize)]
@@ -50,7 +49,7 @@ async fn main() -> httpant::Result<()> {
             // Read the body with a limit of your own; over it, the error answers 413.
             req.into_body().text(64 * 1024).await
         })
-        .route(Method::DELETE, "/items/:id", |Path(item): Path<Item>| async move {
+        .delete("/items/:id", |Path(item): Path<Item>| async move {
             format!("deleted {}", item.id)
         })
         .bind("127.0.0.1:0")
@@ -66,6 +65,7 @@ async fn main() -> httpant::Result<()> {
     assert_eq!(client.get(format!("{base}/name")).send().await?.text().await?, "shop");
     let echoed = client.post(format!("{base}/echo")).body("hi").send().await?;
     assert_eq!(echoed.text().await?, "hi");
+    // `put`, `patch` and `delete` have helpers like `get` and `post`; `route(method, ..)` takes any method.
     let deleted = client.delete(format!("{base}/items/7")).send().await?;
     assert_eq!(deleted.text().await?, "deleted 7");
     assert_eq!(client.post(format!("{base}/name")).send().await?.status(), 405);
@@ -213,7 +213,8 @@ async fn main() -> httpant::Result<()> {
 ## Limits, proxies, events and settings
 
 The defaults are listed on [`Limits`](crate::server::Limits), including which of them an adapter cannot enforce. There is no limit on how long a
-handler runs: bound your own slow calls (`tokio::time::timeout`). Behind a proxy or load balancer, list it in
+handler runs unless you add one: `TimeoutLayer` from `tower-http`, through `.layer()`, bounds the time until the response head (not a body
+that is still streaming). Its trace, CORS and compression layers apply the same way. Behind a proxy or load balancer, list it in
 [`TrustedProxies`](crate::server::TrustedProxies), or every client appears to be the proxy. Register
 [`on_event`](crate::Server::on_event) so that failed accepts and handler panics reach your log. [`ServerSettings`](crate::server::ServerSettings)
 carries the adapter, address, grace and limits from a configuration file.

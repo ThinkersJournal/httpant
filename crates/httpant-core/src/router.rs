@@ -205,6 +205,11 @@ impl Router {
         self.route(Method::PUT, path, handler)
     }
 
+    /// `PATCH`.
+    pub fn patch<M>(self, path: &str, handler: impl Handler<M>) -> Self {
+        self.route(Method::PATCH, path, handler)
+    }
+
     /// `DELETE`.
     pub fn delete<M>(self, path: &str, handler: impl Handler<M>) -> Self {
         self.route(Method::DELETE, path, handler)

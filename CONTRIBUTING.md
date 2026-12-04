@@ -1,66 +1,43 @@
-# Contributing to Web Server Abstraction
+# Contributing to HTTPAnt
 
-Thank you for your interest in contributing to Web Server Abstraction! This document provides guidelines and instructions for contributing to this project.
+## Reporting
 
-## Code of Conduct
+Use the [issue tracker](https://github.com/ThinkersJournal/httpant/issues). Report a suspected vulnerability privately instead, see
+[SECURITY.md](SECURITY.md).
 
-Please be respectful and considerate of others when contributing to this project. We aim to foster an inclusive and welcoming community.
+## The layout
 
-## How to Contribute
+- `crates/httpant-core`: types, router, extractors, errors.
+- `crates/httpant-server`: the `Server` builder, the `ServerAdapter` trait and one adapter per web library (`*_adapter.rs`).
+- `crates/httpant-client`: the client half.
+- `crates/httpant-conformance`: the cases every adapter must pass, each with deliberately broken adapters ("mutants") it must catch.
+- `src/`: the `httpant` facade, the production guide and the upgrade guide.
+- `docs/`: design and measurements.
 
-### Reporting Issues
+## Before a pull request
 
-If you find a bug or have a suggestion for improvement:
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked -p httpant-server --features actix-web --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked -p httpant --doc --features tls,https
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+cargo deny check
+```
 
-1. Check if the issue already exists in the [issue tracker](https://github.com/ciresnave/web-server-abstraction/issues)
-2. If not, create a new issue with a clear title and description
-3. Include steps to reproduce the issue, if applicable
-4. Add relevant tags/labels
+CI also checks the minimum Rust version, packages every crate and compares the public API with the published one (`cargo semver-checks`).
 
-### Pull Requests
+- A behaviour that all adapters should share gets a conformance case, and a mutant that the case catches.
+- Do not edit the version or `CHANGELOG.md`: add one file under [`changelog.d`](changelog.d/README.md).
+- Say what you measured and what you did not.
 
-1. Fork the repository
-2. Create a new branch for your changes (`git checkout -b feature/your-feature-name`)
-3. Make your changes
-4. Run the tests to ensure your changes don't break existing functionality
-5. Commit your changes with a clear commit message
-6. Push your branch to your fork
-7. Create a pull request to the main repository
+## A new adapter
 
-### Coding Guidelines
+Implement `ServerAdapter` (`crates/httpant-server/src/adapter.rs`): serve the service from `ServeOptions::wrap`, put a `PeerAddr` in each
+request's extensions, and declare its `Capabilities`. Add it to `Server::with_adapter` and `ADAPTER_IDS` behind a cargo feature, and to the
+conformance subjects. It is accepted when the suite passes and its declared capabilities match the measured ones.
 
-- Follow the Rust style guidelines and idioms
-- Use the Rust formatter (`rustfmt`) before submitting code
-- Run clippy (`cargo clippy`) to catch common mistakes
-- Write tests for new functionality
-- Update documentation as necessary
+## Licence
 
-## Development Setup
-
-1. Clone the repository
-2. Install Rust and Cargo
-3. Run `cargo build` to build the project
-4. Run `cargo test` to run the tests
-
-## Key Areas for Contribution
-
-We welcome contributions in the following areas:
-
-1. **Framework Adapters**: Implementing adapters for different web frameworks
-2. **Middleware**: Adding common middleware implementations
-3. **Documentation**: Improving docs and examples
-4. **Testing**: Adding comprehensive test coverage
-5. **Performance**: Benchmarking and optimization
-
-### Adding a New Framework Adapter
-
-1. Create a new module in `src/adapters/`
-2. Implement the required methods: `bind`, `run`, `route`, `middleware`
-3. Add conversion functions between framework types and our types
-4. Add a feature flag in `Cargo.toml`
-5. Update the `AdapterType` enum in `core.rs`
-6. Add tests and documentation
-
-## License
-
-By contributing to this project, you agree that your contributions will be licensed under the project's dual MIT and Apache 2.0 licenses.
+Contributions are licensed under MIT or Apache-2.0, at the user's option, as the project is.
