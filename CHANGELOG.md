@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.4] - 2026-12-04
+
+When a handler panicked, each adapter (hyper, axum, actix-web, poem, salvo, warp) closed the connection without a response; it now answers `500`
+with an empty body (a `.layer()` that panics is covered too). The panic message is printed as before. Not covered: a build with `panic = "abort"`.
+
+When a response body stream panicked, the warp adapter ended the stream normally, so the client saw a complete-looking truncated body; it now
+drops the connection like the other adapters.
+
+The `salvo` feature now needs `salvo_core` 1.2.2 or newer (Rust 1.95, as before). With `salvo_core` 1.0.1, a handler panic also left `shutdown()`
+waiting out the whole grace period, because that connection was never counted as closed. Conformance case 26 on every adapter, with the mutant
+`pass-handler-panics`.
+
+New: `Server::on_event` (and `ServeOptions::on_event`) reports a `ServerEvent` for a failed accept and for a handler panic. Failed accepts now
+wait 5 ms, doubling to 1 s, on hyper, axum, poem, salvo and actix-web with TLS (hyper used to retry at once). actix-web without TLS and warp
+accept inside their library and report no accept failure. Errors on open connections are not reported.
+
 ## [0.9.3] - 2026-12-04
 
 With `salvo_core` 1.2 or newer, the salvo adapter's HTTP/2 (TLS and cleartext) needs `salvo_core/http2-cleartext`; the `http2` feature now enables
