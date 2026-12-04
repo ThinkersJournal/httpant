@@ -261,7 +261,7 @@ pub const CASES: [Case; 26] = [
     Case {
         number: 26,
         id: "handler-panics",
-        requirement: "a handler that panics is answered `500` with no body on every adapter, every time, and the server goes on serving",
+        requirement: "a handler that panics is answered `500` with no body on every adapter, every time, and the server goes on serving; a response body that panics part way is never delivered as complete",
         mutants: &[Mutant::PassHandlerPanics],
         run: panic_case::handler_panics,
     },

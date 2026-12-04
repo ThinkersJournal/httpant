@@ -163,7 +163,7 @@ where
     let (parts, mut body) = out.into_parts();
     let exact = body.size_hint().exact();
     // warp wants a `Sync` stream and `Body` is not: a pump task hands the frames over through a channel, one at a time.
-    let (tx, mut rx) = mpsc::channel::<std::result::Result<Bytes, std::io::Error>>(1);
+    let (tx, mut rx) = mpsc::channel::<Option<std::result::Result<Bytes, std::io::Error>>>(1);
     tokio::spawn(async move {
         while let Some(frame) = body.frame().await {
             let item = match frame {
@@ -174,12 +174,34 @@ where
                 Err(e) => Err(std::io::Error::other(e)),
             };
             let failed = item.is_err();
-            if tx.send(item).await.is_err() || failed {
-                break;
+            if tx.send(Some(item)).await.is_err() || failed {
+                return;
             }
         }
+        let _ = tx.send(None).await;
     });
-    let stream = futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx));
+    // Only the marker ends the body: a channel that closes without it means the pump panicked, and ending the stream there would send a
+    // cut body to the client as a complete one.
+    let mut over = false;
+    let stream = futures_util::stream::poll_fn(move |cx| {
+        if over {
+            return Poll::Ready(None);
+        }
+        rx.poll_recv(cx).map(|got| match got {
+            Some(Some(item)) => {
+                over = item.is_err();
+                Some(item)
+            }
+            Some(None) => {
+                over = true;
+                None
+            }
+            None => {
+                over = true;
+                Some(Err(std::io::Error::other("the response body was cut off")))
+            }
+        })
+    });
     let mut res = warp::reply::stream(stream).into_response();
     *res.status_mut() = parts.status;
     for (name, value) in &parts.headers {
