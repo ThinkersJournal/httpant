@@ -62,6 +62,7 @@ fn main() {
 
 Past the first program: the [production guide](https://docs.rs/httpant/latest/httpant/guide/) ([source](https://github.com/ThinkersJournal/httpant/blob/main/src/guide.md)):
 routing, errors, shutting down on a signal, layers, limits, TLS, and what is not offered.
+What is defended by default and what is your job: [SECURITY.md](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
 
 ## What you get
 

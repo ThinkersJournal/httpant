@@ -5,3 +5,4 @@ docs.rs now builds the published crates with all features, so the `tls`, `https`
 
 A production guide (`httpant::guide`) whose examples CI compiles and runs. The `Server::layer` documentation now says what it does:
 a layer wraps every route, including those added after the call.
+`SECURITY.md` now says what is defended by default, per adapter, and what is the caller's job.
