@@ -76,3 +76,5 @@ New limits that are on by default; each can be raised or switched off on [`Limit
 ### Within 0.9.x
 
 - **0.9.3:** the `salvo` feature needs `salvo_core` 1.2.2 or newer.
+- **0.9.4:** a handler that panics is answered `500` (the connection used to close with no response), and warp no longer completes a response
+  body that panicked part-way.
