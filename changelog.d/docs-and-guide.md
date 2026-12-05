@@ -11,3 +11,4 @@ An upgrade guide (`httpant::upgrading`): from `web-server-abstraction`, and what
 compile before); any `http::Response` with a body of bytes is now `IntoResponse`. A test applies timeout, trace, CORS and compression on
 every adapter. `Server` gains `put`, `patch` and `delete`, and `Router` gains `patch`. `CONTRIBUTING.md` described the old crate and is
 rewritten. CI compares the public API with the published one (`cargo semver-checks`).
+The entries for 0.5.19, 0.5.21, 0.5.22, 0.7.1, 0.7.5, 0.7.10, 0.9.0 and 0.9.2 now note the warp truncation fixed in 0.9.4.
