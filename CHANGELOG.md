@@ -21,7 +21,7 @@ rewritten. CI compares the public API with the published one (`cargo semver-chec
 The entries for 0.5.19, 0.5.21, 0.5.22, 0.7.1, 0.7.5, 0.7.10, 0.9.0 and 0.9.2 now note the warp truncation fixed in 0.9.4.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.9.4] - 2026-12-04
 
@@ -40,7 +40,7 @@ wait 5 ms, doubling to 1 s, on hyper, axum, poem, salvo and actix-web with TLS (
 accept inside their library and report no accept failure. Errors on open connections are not reported.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.9.3] - 2026-12-04
 
@@ -49,7 +49,7 @@ it; before this version a fresh resolve with `salvo` and `http2` lost HTTP/2; wo
 1.0.1`. The `salvo` feature now needs `salvo_core` 1.2.2 or newer. Cleartext HTTP/2 is still refused unless `h2c(true)`.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.9.2] - 2026-11-25
 
@@ -59,7 +59,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 The `portfolio` job now calls `ciresnave/coderipper/.github/workflows/portfolio.yml@467fd259` (CODERIPPER_VERSION 0.48.1) instead of `dc45e363`. One-line CI change, no code touched; verified by the advisory job at the new pin.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.9.1] - 2026-11-23
 
@@ -75,7 +75,7 @@ A handler that returns a `1xx` status (`100`, `101`, `102`, `103`, any other) no
 LICENSE-APACHE is now byte-identical to the canonical Apache-2.0 text (sha256 `cfc7749b`, 11358 bytes); it was 7 bytes over.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.8.1] - 2026-11-21
 
@@ -181,7 +181,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 - Conformance case 20 `refusal-delivered` (a handler's `403` for a GET with a 1.5 MiB body and the body limit's `413` for a declared 5 MiB, sent paced and written whole before the answer is read) with the mutant `no-drain`: it fails the case with "no answer reached the client" on Windows and with a cut write on Linux (CI on both; the first version, which only read the answer last, did not fail the mutant on Linux, where the 403 stays readable after the reset). Unit tests in `drain.rs` for the cap, Expect, HTTP/2, declared length, no body and a handler that reads. Limit: a body larger than the cap is still cut off with `Connection: close`, and a client still sending may not see the answer; refusals the web library makes itself before the service runs (a malformed head) are not covered.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.7.8] - 2026-11-11
 
@@ -203,7 +203,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 - **Client redirects, ROADMAP row 14 slice 3c (the last of row 14):** `ClientBuilder::follow_redirects(max)` and `RequestBuilder::follow_redirects(max)`; default `0` follows none and hands back the redirect, as before. Done in the client above the adapter, so every adapter behaves alike. `301`, `302`, `303`, `307`, `308` with a `Location` (absolute, `//host`, `/path`, relative, `?query`; dot segments resolved; fragment dropped). **Never from https to http** (new `Error::Redirect`, non-exhaustive so additive; HTTP 502 as a server error); more than `max` is an `Error::Redirect`, not a loop. **`Authorization`, `Proxy-Authorization`, `Cookie` and `Host` are dropped when the scheme, host or port changes** (stricter than the host alone: an `http` to `https` upgrade on the same host also drops them). `303`, and `301`/`302` after a `POST`, become a `GET` with no body and no `Content-*` headers; `307`/`308` keep method and body when the body is bytes; **a streamed body cannot be sent twice, so that redirect is not followed and comes back to you**. A redirect with no usable `Location` comes back too. The head timeout applies to each hop. Tested against a scripted TCP server and a TLS one (`tests/client_redirects.rs`, 9 cases; with the credential rule or the downgrade rule switched off the matching test fails). **Not tested:** the private-address guard on a hop after a redirect (it acts on every connection, but the test would need a public first hop); `ClientResponse` does not yet say which URL it came from. Not published.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.7.4] - 2026-11-10
 
@@ -225,7 +225,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 - Fix: `ServerCert::from_pem` and `from_der` refused a certificate carrying a **critical** `acmeIdentifier` extension (RFC 8737, which requires it critical) with "private key does not match the certificate", so a TLS-ALPN-01 challenge certificate could not be built. Cause: they called rustls `CertifiedKey::keys_match`, which parses the certificate like a validator and rejects any critical extension it does not know. They now compare the private key's public key with the leaf's SubjectPublicKeyInfo directly (x509-parser, already a `tls` dependency); a mismatched key, an unparseable leaf, an empty chain and an unsupported key type are still refused. Reported by WebServAnt at 0.5.22. Red first: `a_certificate_with_an_acme_identifier_extension_is_accepted_critical_or_not` failed on `critical=true` before the change. Not published.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.7.0] - 2026-11-08
 
@@ -302,7 +302,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 - Not published. Slice 3 (OS root store, proxy, opt-in redirects) is not started.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.5.21] - 2026-10-31
 
@@ -315,7 +315,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 - Not in this slice: the private-address guard (slice 2), the OS root store, proxies, opt-in redirects (slice 3). Cost of the feature, measured (Windows, `CARGO_BUILD_JOBS=2`, cold `cargo build -p httpant-client`): 39 to 51 crates (cfg-if, getrandom 0.2, hyper-rustls, ring, rustls, rustls-pki-types, rustls-webpki, subtle, tokio-rustls, untrusted, webpki-roots, zeroize) and 47 s to 63 s. Licences: ring is `Apache-2.0 AND ISC`, webpki-roots `CDLA-Permissive-2.0`, the rest ISC or MIT/Apache-2.0; `cargo deny check` passes unchanged. Minimum Rust 1.88 still holds with the feature on. Not published.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.5.20] - 2026-10-31
 
@@ -329,7 +329,7 @@ complete-looking truncated body (0.9.4 drops the connection like the other adapt
 - **Fix: the Windows leg of CI was red on `main` after the restructure (#37).** Two examples were both called `hello` (the root `httpant` one a stranger copies, and `httpant-server`'s), so both wrote `target/debug/examples/hello.exe` (cargo warned `output filename collision`) and on Windows, linking at the same time, one failed with `LNK1104: cannot open file ... hello.exe`. The server crate's example is now `server_hello` (`cargo run --example server_hello -p httpant-server`). The root example, the README and the hub card are untouched. Not published.
 
 With the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a complete-looking truncated response
-(the next release after 0.9.5 drops the connection; https://github.com/poem-web/poem/issues/1260).
+(0.9.6 drops the connection; https://github.com/poem-web/poem/issues/1260).
 
 ## [0.5.18] - 2026-10-31
 
