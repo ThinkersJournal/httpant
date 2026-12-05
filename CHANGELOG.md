@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.5] - 2026-12-04
+
+docs.rs now builds the published crates with all features, so the `tls`, `https`, `http2` and adapter items are documented there. The
+`missing_docs` lint is on; no item lacked documentation. Checked with a nightly `cargo doc` as docs.rs runs it, warnings denied.
+
+A production guide (`httpant::guide`) whose examples CI compiles and runs. The `Server::layer` documentation now says what it does:
+a layer wraps every route, including those added after the call.
+`SECURITY.md` now says what is defended by default, per adapter, and what is the caller's job.
+An upgrade guide (`httpant::upgrading`): from `web-server-abstraction`, and what to check between published releases.
+`.layer()` now accepts layers that answer with another body type, so `tower-http`'s trace and compression layers apply (they did not
+compile before); any `http::Response` with a body of bytes is now `IntoResponse`. A test applies timeout, trace, CORS and compression on
+every adapter. `Server` gains `put`, `patch` and `delete`, and `Router` gains `patch`. `CONTRIBUTING.md` described the old crate and is
+rewritten. CI compares the public API with the published one (`cargo semver-checks`).
+The entries for 0.5.19, 0.5.21, 0.5.22, 0.7.1, 0.7.5, 0.7.10, 0.9.0 and 0.9.2 now note the warp truncation fixed in 0.9.4.
+
 ## [0.9.4] - 2026-12-04
 
 When a handler panicked, each adapter (hyper, axum, actix-web, poem, salvo, warp) closed the connection without a response; it now answers `500`
@@ -29,6 +44,9 @@ it; before this version a fresh resolve with `salvo` and `http2` lost HTTP/2; wo
 
 ## [0.9.2] - 2026-11-25
 
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
+
 The `portfolio` job now calls `ciresnave/coderipper/.github/workflows/portfolio.yml@467fd259` (CODERIPPER_VERSION 0.48.1) instead of `dc45e363`. One-line CI change, no code touched; verified by the advisory job at the new pin.
 
 ## [0.9.1] - 2026-11-23
@@ -36,6 +54,9 @@ The `portfolio` job now calls `ciresnave/coderipper/.github/workflows/portfolio.
 `Server::local_route` and `LocalHandlers::route` now accept, besides a function of the `Request`, a function of nothing or of one to four extractors (`Path`, `Query`, `PathParams`, or your own `FromRequest`), through the new `LocalHandler` trait: the counterpart of `Handler` for futures that are not `Send`. A failing extractor is answered instead and the handler does not run, as on any other route. Existing local routes compile unchanged (the generic parameters of the two methods changed from the handler and its future and response to the handler and a marker, so only a caller that named them with a turbofish is affected). Tested on actix-web against the same handler body on an ordinary route, and checked to fail with the refusal removed.
 
 ## [0.9.0] - 2026-11-22
+
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
 
 A handler that returns a `1xx` status (`100`, `101`, `102`, `103`, any other) now gets `500 Internal Server Error` with no body on all six adapters, and one line on stderr the first time it happens in a process. Before, five adapters already answered `500` for every `1xx` except `101`, actix-web sent the `1xx` itself as the final answer (a client reads a bare `100 Continue` as interim and waits for the real answer), and all six wrote `101 Switching Protocols` although nothing had been upgraded (measured at `cbd8e47`, a raw-socket probe, `47aeafc` in the history). An interim status is not a final answer and HTTPAnt has no way to send a real interim response, so nothing legitimate is refused; final statuses are untouched. Conformance case 25 (25 server cases now) runs it on every adapter with the pass-through mutant `pass-interim-statuses`; the README case count is updated. PM ruling: pm-ants 2026-11-22.
 
@@ -134,6 +155,9 @@ ROADMAP rows 16 (body bounds on every adapter) and 17 (connection, header-read a
 
 ## [0.7.10] - 2026-11-12
 
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
+
 - **Fix, every adapter (httpant-server; configurant's probe, httpant#70):** a handler (or a limit) that answered HTTP/1.1 without reading the request body, then had the connection closed with that body unread, lost its answer to a TCP reset on Windows: a refused `GET` with a 1 MB or 5 MB body showed the client `ConnectionAborted` and no status, 30 of 30 times (50 B and 70 KB bodies were answered; the 70 KB case reset only under full-suite load, so a smaller drain default is not the cure). The server now reads and discards the unread body before it sends the answer: up to `Limits::max_drain_bytes` (new, default 8 MiB, `0` turns it off) within `Limits::drain_timeout` (new, default 5 s); a body not finished by then makes the answer say `Connection: close`. One wrapper on the service every adapter runs (`ServeOptions::wrap`, new module `drain`), so all six adapters behave alike. Not drained: HTTP/2, a request with `Expect`, a declared length over the cap, a body something still holds (a response that streams it back), no body at all.
 - **Not Breaking (PM ruling 2026-11-12):** no API is removed or changed, and `Limits` is `non_exhaustive`.
 
@@ -155,6 +179,9 @@ ROADMAP rows 16 (body bounds on every adapter) and 17 (connection, header-read a
 
 ## [0.7.5] - 2026-11-10
 
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
+
 - **Client redirects, ROADMAP row 14 slice 3c (the last of row 14):** `ClientBuilder::follow_redirects(max)` and `RequestBuilder::follow_redirects(max)`; default `0` follows none and hands back the redirect, as before. Done in the client above the adapter, so every adapter behaves alike. `301`, `302`, `303`, `307`, `308` with a `Location` (absolute, `//host`, `/path`, relative, `?query`; dot segments resolved; fragment dropped). **Never from https to http** (new `Error::Redirect`, non-exhaustive so additive; HTTP 502 as a server error); more than `max` is an `Error::Redirect`, not a loop. **`Authorization`, `Proxy-Authorization`, `Cookie` and `Host` are dropped when the scheme, host or port changes** (stricter than the host alone: an `http` to `https` upgrade on the same host also drops them). `303`, and `301`/`302` after a `POST`, become a `GET` with no body and no `Content-*` headers; `307`/`308` keep method and body when the body is bytes; **a streamed body cannot be sent twice, so that redirect is not followed and comes back to you**. A redirect with no usable `Location` comes back too. The head timeout applies to each hop. Tested against a scripted TCP server and a TLS one (`tests/client_redirects.rs`, 9 cases; with the credential rule or the downgrade rule switched off the matching test fails). **Not tested:** the private-address guard on a hop after a redirect (it acts on every connection, but the test would need a public first hop); `ClientResponse` does not yet say which URL it came from. Not published.
 
 ## [0.7.4] - 2026-11-10
@@ -170,6 +197,9 @@ ROADMAP rows 16 (body bounds on every adapter) and 17 (connection, header-read a
 - Docs only: ROADMAP row 14 no longer says slice 2 (private-address guard) is in review (published as 0.5.22); HANDOFF rewritten after 0.7.1 was published. Not published.
 
 ## [0.7.1] - 2026-11-08
+
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
 
 - Fix: `ServerCert::from_pem` and `from_der` refused a certificate carrying a **critical** `acmeIdentifier` extension (RFC 8737, which requires it critical) with "private key does not match the certificate", so a TLS-ALPN-01 challenge certificate could not be built. Cause: they called rustls `CertifiedKey::keys_match`, which parses the certificate like a validator and rejects any critical extension it does not know. They now compare the private key's public key with the leaf's SubjectPublicKeyInfo directly (x509-parser, already a `tls` dependency); a mismatched key, an unparseable leaf, an empty chain and an unsupported key type are still refused. Reported by WebServAnt at 0.5.22. Red first: `a_certificate_with_an_acme_identifier_extension_is_accepted_critical_or_not` failed on `critical=true` before the change. Not published.
 
@@ -240,11 +270,17 @@ ROADMAP rows 16 (body bounds on every adapter) and 17 (connection, header-read a
 
 ## [0.5.22] - 2026-10-31
 
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
+
 - **The client's private-address guard (slice 2 of the client-https design; WebHostAnt need 10).** `Client::builder().refuse_private_addresses(true)` (off by default) makes the client refuse, with the new `Error::PrivateAddress`, to connect to loopback, private-network, link-local (the cloud metadata address 169.254.169.254 among them), carrier-grade-NAT, multicast, documentation and reserved addresses. It is checked on the address actually connected to, in three places: the name lookup keeps only public answers (so a name that resolves to a private address, or to a public and a private one, gets no private address to try and there is no second lookup to change), an IP literal in the URL is refused before connecting (hyper-util never sends a literal to the resolver), and the connection is looked at once more after it is made, before TLS and before any request byte. An IPv4 address inside an IPv6 one (`::ffff:10.0.0.1`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`) is judged as the IPv4 address. With the guard off both wrappers pass everything through, so there is one connector path, not a guarded and an unguarded one. A followed redirect (not built yet) would go through the same connector. Through a proxy (not built yet) the address reached would be the proxy's, which the proxy slice must say.
 - **Conformance: client case 9 `client-private-guard`.** A plain TCP peer on loopback counts connections; a guarded client must refuse an IPv4, an IPv6 and an IPv4-in-IPv6 loopback literal **and the name `localhost`**, each with `Error::PrivateAddress` and no connection made, while the same peer answers a client that was not told to refuse. New mutant `client-guard-checks-name-only` (turns away a private IP written in the URL and nothing else) fails it on the name. Unit tests cover the classification (a table of private addresses and of public ones next to them, including the range edges), the resolver on a mixed public and private answer (the shape a rebinding answer takes), the literal check (no connection made), and the post-connect look on its own with an unfiltered resolver (the backstop, with a positive control that the unguarded connector does connect). Not tested: a real DNS server changing its answer between two lookups (not reproducible in CI); the argument is that the filtered answer is the only list the connector tries.
 - Not published. Slice 3 (OS root store, proxy, opt-in redirects) is not started.
 
 ## [0.5.21] - 2026-10-31
+
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
 
 - **The client calls `https://` (slice 1 of the client-https design, `docs/HTTPS-CLIENT-DESIGN.md`).** New cargo feature **`https`** on `httpant-client` and on `httpant` (off by default; without it an `https://` URL is the error ``scheme `https` is not compiled in: enable the `https` feature``): hyper-rustls on rustls 0.23 with the `ring` provider (as the server), TLS 1.2 and 1.3, the bundled Mozilla roots (`webpki-roots`), the certificate chain and the host name verified. There is **no switch to turn verification off** in the API. rustls **does not check revocation** (the README says so). `Client::builder()` is new: `connect_timeout` (default 10 s), `timeout` (response head, default 30 s), `read_timeout` (a body quiet between chunks, default 30 s), `add_root_pem` (trust a private CA, an empty or key-only PEM is an error); `Client::new()` has the same finite defaults. New `RequestBuilder::bearer` and `Client::patch`; `Authorization`, `Proxy-Authorization`, `Cookie` and `bearer` values are marked sensitive, so `Debug` never prints them, and `RequestBuilder` has a `Debug` that shows header names only.
 - **Fixed: errors leaked the query string.** `Error::InvalidUrl` printed the URL as given, a `?token=...` included; it now prints scheme, host and path only (no user name, password, query or fragment). New errors name which step failed: `ConnectTimeout`, `ReadTimeout` (and the existing `Timeout` is the response head), `TlsHandshake` (a certificate that is untrusted, expired or for another name, ending with what to do), `SchemeNotCompiledIn`. Transport errors now carry their whole cause chain. `Error` is `#[non_exhaustive]`, so these are additions.
@@ -256,6 +292,9 @@ ROADMAP rows 16 (body bounds on every adapter) and 17 (connection, header-read a
 - Documentation only: `docs/HTTPS-CLIENT-DESIGN.md`, the design note for https in the client (options and a recommendation, nothing built), and ROADMAP row 14. HANDOFF rewritten. It records, against WebHostAnt's 13 needs: rustls with the `ring` provider (as the server), bundled roots by default with the OS store as an explicit choice, a cargo feature `https`, and a private-address guard that works in three places (a filtering resolver, a check of IP-literal hosts that never reach the resolver, a post-connect check), plus one defect found while reading: `Error::InvalidUrl` prints the whole URL, query string included. Not published.
 
 ## [0.5.19] - 2026-10-31
+
+Known defect in this version, fixed in 0.9.4: when a response body stream panicked, the warp adapter ended the stream normally, so the client saw a
+complete-looking truncated body (0.9.4 drops the connection like the other adapters).
 
 - **Fix: the Windows leg of CI was red on `main` after the restructure (#37).** Two examples were both called `hello` (the root `httpant` one a stranger copies, and `httpant-server`'s), so both wrote `target/debug/examples/hello.exe` (cargo warned `output filename collision`) and on Windows, linking at the same time, one failed with `LNK1104: cannot open file ... hello.exe`. The server crate's example is now `server_hello` (`cargo run --example server_hello -p httpant-server`). The root example, the README and the hub card are untouched. Not published.
 

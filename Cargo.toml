@@ -15,6 +15,10 @@ categories = ["web-programming::http-server", "web-programming::http-client", "n
 # Only what a user of the crate needs; the rest of the repository (docs, ROADMAP, HANDOFF, CI files, the member crates) is not shipped with it.
 include = ["src/**", "examples/**", "README.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml"]
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [features]
 # The hyper adapter is always there. Each other web library is opt-in, so you pay compile time only for the one you pick.
 axum = ["httpant-server/axum"]
@@ -36,7 +40,11 @@ httpant-client.workspace = true
 
 [dev-dependencies]
 # examples/ is compiled and run in CI.
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+# The code blocks of src/guide.md are doctests.
+serde = { workspace = true, features = ["derive"] }
+tower.workspace = true
+rcgen.workspace = true
 
 [[example]]
 name = "hello"
@@ -50,7 +58,7 @@ default-members = [".", "crates/httpant-core", "crates/httpant-server", "crates/
 
 [workspace.package]
 # One number for every crate in the project (portfolio rule). 0.1.0: a new line, not a continuation of web-server-abstraction 1.0.x.
-version = "0.9.4"
+version = "0.9.5"
 edition = "2024"
 # The default build (hyper only, no optional adapter). Measured on 1.89 and kept by the `msrv` job in CI; the optional adapters can need more:
 # axum, actix-web, poem, warp, tls, http2 and https build on 1.89 (checked at d083e86 with `cargo +1.89 check --locked -p httpant --features <each>`); salvo needs 1.95 (mime-infer 4.1.0; cargo names the package that asks).
@@ -75,9 +83,9 @@ warp = { version = "0.4", default-features = false }
 hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 rlimit = "0.11"
-httpant-core = { path = "crates/httpant-core", version = "0.9.4" }
-httpant-server = { path = "crates/httpant-server", version = "0.9.4" }
-httpant-client = { path = "crates/httpant-client", version = "0.9.4" }
+httpant-core = { path = "crates/httpant-core", version = "0.9.5" }
+httpant-server = { path = "crates/httpant-server", version = "0.9.5" }
+httpant-client = { path = "crates/httpant-client", version = "0.9.5" }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Client https: hyper-rustls on the same rustls and ring as the server; roots bundled (webpki-roots), never read from the machine unless asked.
 hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "tls12"] }
@@ -93,4 +101,6 @@ serde_json = "1"
 serde_urlencoded = "0.7"
 tokio = "1"
 tower = { version = "0.5", default-features = false, features = ["util"] }
+# Dev only: the layers a user is likely to apply, held by crates/httpant-server/tests/layers.rs.
+tower-http = { version = "0.7", default-features = false, features = ["timeout", "trace", "cors", "compression-gzip"] }
 futures-util = { version = "0.3", default-features = false }

@@ -60,6 +60,10 @@ fn main() {
 }
 ```
 
+Past the first program: the [production guide](https://docs.rs/httpant/latest/httpant/guide/) ([source](https://github.com/ThinkersJournal/httpant/blob/main/src/guide.md)):
+routing, errors, shutting down on a signal, layers, limits, TLS, and what is not offered.
+What is defended by default and what is your job: [SECURITY.md](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
+
 ## What you get
 
 Every web library sits behind the same **conformance suite** (26 server cases and 9 client cases over real sockets, each with deliberately broken adapters it must catch),
@@ -100,7 +104,7 @@ Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum support
 
 ## Coming from `web-server-abstraction`
 
-That crate (1.0.x) is end of life, and security fixes go here only. Its known defects, with the evidence:
+That crate (1.0.x) is end of life, and security fixes go here only. How to move: [upgrading](https://github.com/ThinkersJournal/httpant/blob/main/src/upgrading.md). Its known defects, with the evidence:
 [docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).
 
 ## Licence

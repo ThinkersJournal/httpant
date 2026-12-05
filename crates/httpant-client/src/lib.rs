@@ -5,6 +5,8 @@
 //! Requests and responses are the `http` crate's types over the streaming [`Body`], so nothing is lost at the boundary. The builder and the
 //! timeout sit above the adapter, so they behave the same on every adapter; what an adapter can or cannot do (redirects, TLS, streaming) is
 //! declared in [`httpant_core::ClientCapabilities`] and measured by the client conformance cases, never silent.
+#![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod adapter;
 mod guard;

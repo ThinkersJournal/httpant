@@ -11,6 +11,10 @@ keywords = ["http", "body", "router", "tower", "abstraction"]
 categories = ["web-programming", "network-programming"]
 description = "HTTPAnt core types: the http crate's request/response types, a streaming Body with explicit limits, Error, IntoResponse, Capabilities"
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [dependencies]
 bytes.workspace = true
 http.workspace = true

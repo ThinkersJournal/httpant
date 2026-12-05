@@ -3,7 +3,7 @@ use bytes::Bytes;
 use http::StatusCode;
 use http::header::{CONTENT_TYPE, HeaderValue};
 
-use crate::{Body, Error, Response};
+use crate::{Body, BoxError, Error, Response};
 
 /// Anything that can become a [`Response`].
 pub trait IntoResponse {
@@ -18,9 +18,14 @@ fn with_type(body: Body, content_type: &'static str) -> Response {
     res
 }
 
-impl IntoResponse for Response {
+/// A response with any body of bytes: a [`Response`] as it is, any other body wrapped into [`Body`].
+impl<B> IntoResponse for http::Response<B>
+where
+    B: http_body::Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<BoxError>,
+{
     fn into_response(self) -> Response {
-        self
+        self.map(Body::new)
     }
 }
 
