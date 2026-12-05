@@ -137,6 +137,30 @@ impl Body {
     }
 }
 
+impl From<String> for Body {
+    fn from(text: String) -> Self {
+        Self::from_bytes(text)
+    }
+}
+
+impl From<&'static str> for Body {
+    fn from(text: &'static str) -> Self {
+        Self::from_bytes(text)
+    }
+}
+
+impl From<Vec<u8>> for Body {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::from_bytes(bytes)
+    }
+}
+
+impl From<Bytes> for Body {
+    fn from(bytes: Bytes) -> Self {
+        Self::from_bytes(bytes)
+    }
+}
+
 impl Default for Body {
     fn default() -> Self {
         Self::empty()
@@ -207,6 +231,18 @@ mod tests {
         }
         let err = Body::new(Over).bytes(1 << 20).await.unwrap_err();
         assert!(matches!(err, Error::BodyTooLarge { limit: 7 }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn owned_and_static_values_convert_into_a_body() {
+        for body in [
+            Body::from(String::from("ab")),
+            Body::from("ab"),
+            Body::from(vec![b'a', b'b']),
+            Body::from(Bytes::from_static(b"ab")),
+        ] {
+            assert_eq!(body.bytes(2).await.unwrap(), "ab");
+        }
     }
 
     #[tokio::test]
