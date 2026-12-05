@@ -27,6 +27,42 @@ cargo add httpant
 cargo add tokio --features macros,rt-multi-thread    # for #[tokio::main]
 ```
 
+## Routes, request bodies and limits
+
+A path parameter is written `:name` (not `{name}`, which is matched as literal text), a final `*name` takes the rest of the path, and a handler
+that needs the body takes the `Request`:
+
+```rust
+use httpant::server::Limits;
+use httpant::{Client, PathParams, Request, Server};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let mut limits = Limits::default();
+    limits.max_body_bytes = Some(1024); // the server's limit, on every route; over it the answer is 413
+    let server = Server::new()
+        .limits(limits)
+        .get("/hello/:name", |p: PathParams| async move {
+            format!("Hello, {}!", p.get("name").unwrap_or(""))
+        })
+        // The handler gives its own limit as well; the smaller of the two applies.
+        .post("/echo", |req: Request| async move { req.into_body().text(64 * 1024).await })
+        .bind("127.0.0.1:0")
+        .await?;
+    let base = format!("http://{}", server.addr());
+    let client = Client::new();
+    let hello = client.get(format!("{base}/hello/ada")).send().await?;
+    assert_eq!(hello.status(), 200);
+    assert_eq!(hello.text().await?, "Hello, ada!");
+    let echoed = client.post(format!("{base}/echo")).body("hi").send().await?;
+    assert_eq!(echoed.text().await?, "hi");
+    let big = client.post(format!("{base}/echo")).body("x".repeat(2000)).send().await?;
+    assert_eq!(big.status(), 413);
+    server.shutdown().await
+}
+```
+
+A server program that should stay up waits for something before it calls `shutdown()` (the guide shows waiting for a signal).
+
 ## Choose the web library
 
 The default is hyper. Any other library is a cargo feature of the same name and one id in the code. This is the first program with one call
