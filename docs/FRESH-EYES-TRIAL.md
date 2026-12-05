@@ -136,3 +136,220 @@ crate does contain); it does not mention the cold build time. Not defects; recor
 3. In an empty directory put the packaged `README.md` and a `.cargo/config.toml` that replaces `crates-io` with that directory and sets
    `net.offline = true`.
 4. Give a fresh agent (on Sonnet, never Opus) only that directory and the three tasks above.
+
+## Run 4 (2026-12-05): the 0.9.6 README, a service over two adapters
+
+A fresh `sonnet` subagent, README only, on the crates packaged from `origin/main` at `ef8a0de` (0.9.6, not yet on crates.io then) in an offline
+mirror, as in "To repeat it" (extract with `tar --force-local` under Git Bash). Task: a small notes service with its client, over `hyper` and `axum`,
+run until Ctrl-C, one JSON response, an unknown adapter. **Result: pass**, every item done; the JSON response took four attempts. The same limits as
+above apply: it was told, not prevented, from reading elsewhere, and its starting directory was this repository.
+
+### The agent's report (model output, quoted; the scratch path is shortened)
+
+> ## httpant 0.9.6 trial report
+>
+> All task items work on both hyper and axum, with the assertions passing. All work stayed in `...\trial`, and the README was the only documentation I read. One compiler error printed a vendored source path with a line of its signature; I did not open it.
+>
+> ### 1. Commands and exit results
+> | Command | Exit |
+> |---|---|
+> | `cargo init --name notes` | 0 |
+> | `cargo add httpant --features axum` (got 0.9.6) | 0 |
+> | `cargo add tokio --features macros,rt-multi-thread,signal` | 0 |
+> | `cargo add serde --features derive`, `cargo add serde_json` | 0, 0 |
+> | `cargo build` on the empty project | 0, two unused-dependency warnings |
+> | `cargo build` while writing the code | 101 four times, then 0 |
+> | `cargo run -q` with no argument, `hyper`, `axum` | 0, "all checks passed" |
+> | `cargo run -q -- nonexistent` | 2 (my own exit code) |
+> | `cargo run -q -- poem` | 2 (feature not enabled) |
+> | `timeout 5 ./target/debug/notes.exe axum --serve` | 124: still running when `timeout` killed it |
+> | `cargo remove serde`, `cargo build`, runs on hyper and axum | all 0 |
+>
+> Messages for the two bad adapter names:
+> ```
+> unknown adapter `nonexistent`: use one of ["hyper", "axum"]
+> adapter `poem` is not compiled in: enable the `poem` feature
+> ```
+>
+> ### 2. Errors and warnings
+> 1. **Warnings, unused `httpant` and `serde_json`:** expected on the empty project; they went away once the code used them.
+> 2. **E0432, no `Json` or `StatusCode` in the root:** I guessed `httpant::http::StatusCode` (correct) and `httpant::response::Json` (wrong).
+> 3. **E0432, no `httpant::response`:** I gave up on a `Json` type and removed the `Serialize` struct. I did not try other paths, so I can't say no JSON helper exists.
+> 4. **E0277, `Handler<_>` not implemented:** I had returned `([("content-type", "application/json")], body)`, an axum habit. The message did not say which return type was at fault or what is accepted.
+> 5. **E0277, `Body: From<String>` not implemented:** I had tried `Response::new(body.into())`. I switched to `httpant::IntoResponse::into_response(body)` and then inserted the header, which compiled.
+>
+> The `serde` dependency ended up unused, so I removed it. The final build showed no warnings.
+>
+> ### 3. Task items
+> | Item | Done | Attempts | README or guess |
+> |---|---|---|---|
+> | `GET /health` | yes | 1 | README |
+> | `POST /notes` stores the body | yes | 1 | README (`req.into_body().text(n)`); shared state via `Arc<Mutex>` and `move` closures was a guess |
+> | 201 with id | yes | 1 for the tuple, 2 for the import | Guess: `(StatusCode, String)` and `httpant::http` |
+> | `GET /notes/:id`, 404 | yes | 1 | `:name` and `PathParams` from README; the 404 tuple was a guess |
+> | Refuse over 4 KiB (413) | yes; 4096 accepted, 4097 refused | 1 | README |
+> | Client for every route, status codes | yes | 1 | README (`status() == 200`) |
+> | Send a header and read it in a handler | yes | 1 | Guess: `.header(k, v)` and `req.headers().get()` |
+> | Adapter from the command line, print it | yes | 1 | README. I print the string I passed in; I did not look for a way to ask the server which adapter it is |
+> | Run on hyper and axum | yes | 1 | README |
+> | Run until Ctrl-C | built; Ctrl-C and shutdown after it not tested | 1 | README only says to wait for something and points to the guide; I used `tokio::signal::ctrl_c()` from my own Tokio knowledge |
+> | JSON response (`GET /stats`) | yes, content type and body asserted | 4 | Pure guessing; the README says nothing about JSON |
+> | Unknown adapter message | yes | 1 | README, accurate (the list grows with enabled features) |
+>
+> In `--serve` mode I did not send a request from outside the process. The port is random and printed at startup.
+>
+> ### 4a. README gaps
+> - No example of setting a status code, and no mention of where `StatusCode` or `HeaderValue` live (`httpant::http`).
+> - No list of what implements `IntoResponse`. "A `&str` here" is the only hint.
+> - Nothing on JSON, either as a helper or as "build it yourself".
+> - Nothing on setting response headers.
+> - Nothing on reading request headers, or setting them on the client.
+> - Nothing on shared state between handlers.
+> - No Ctrl-C snippet. It is deferred to an online guide, which was not available to me, and the `tokio` `signal` feature is not mentioned.
+> - No fixed port example for a server meant to stay up (easy to guess).
+> - It does not say whether the client's `status()` and `headers()` types are the `http` crate's.
+>
+> ### 4b. Library limitations and surprises
+> - A header array in a response tuple, as in axum, is not accepted.
+> - `Body` has no `From<String>`, so `Response::new(string.into())` fails.
+> - I found no JSON helper at the two places I tried.
+> - The `Handler<_>` error is unhelpful when only the return type is wrong.
+> - Pleasant: `(StatusCode, String)`, `?` inside a handler returning `Result<_, httpant::Error>`, the exact 4 KiB boundary, and identical behaviour on both adapters for what I tested. The adapter error messages were clear.
+>
+> ### 5. Verdict
+> It is good to use. The README's paths (routing, limits, client, adapter choice) worked first time, and switching adapters took no code changes. The biggest friction is building responses beyond a plain string: status, headers and JSON are undocumented in the README, and JSON cost me all of the failed builds. One README example returning `(StatusCode::CREATED, ...)` and a JSON response with a `content-type` header would have removed nearly all of it.
+>
+> ### Final `src/main.rs`
+> ```rust
+> use httpant::server::Limits;
+> use httpant::{Client, PathParams, Request, Server};
+> use httpant::http::StatusCode;
+> use std::sync::{Arc, Mutex};
+>
+>
+> type Notes = Arc<Mutex<Vec<String>>>;
+>
+> #[tokio::main]
+> async fn main() -> httpant::Result<()> {
+>     let args: Vec<String> = std::env::args().skip(1).collect();
+>     let serve = args.iter().any(|a| a == "--serve");
+>     let adapter = args.iter().find(|a| !a.starts_with("--")).map(String::as_str).unwrap_or("hyper");
+>
+>     let app = match Server::with_adapter(adapter) {
+>         Ok(app) => app,
+>         Err(e) => {
+>             eprintln!("{e}");
+>             std::process::exit(2);
+>         }
+>     };
+>
+>     let notes: Notes = Arc::default();
+>     let (n_post, n_get, n_stats) = (notes.clone(), notes.clone(), notes);
+>
+>     let mut limits = Limits::default();
+>     limits.max_body_bytes = Some(4 * 1024);
+>
+>     let server = app
+>         .limits(limits)
+>         .get("/health", || async { "ok" })
+>         .post("/notes", move |req: Request| {
+>             let notes = n_post.clone();
+>             async move {
+>                 let author = req
+>                     .headers()
+>                     .get("x-author")
+>                     .and_then(|v| v.to_str().ok())
+>                     .unwrap_or("anonymous")
+>                     .to_string();
+>                 let body = req.into_body().text(4 * 1024).await?;
+>                 let mut notes = notes.lock().unwrap();
+>                 notes.push(format!("{author}: {body}"));
+>                 Ok::<_, httpant::Error>((StatusCode::CREATED, notes.len().to_string()))
+>             }
+>         })
+>         .get("/notes/:id", move |p: PathParams| {
+>             let notes = n_get.clone();
+>             async move {
+>                 let note = p
+>                     .get("id")
+>                     .and_then(|s| s.parse::<usize>().ok())
+>                     .and_then(|id| id.checked_sub(1))
+>                     .and_then(|i| notes.lock().unwrap().get(i).cloned());
+>                 match note {
+>                     Some(n) => (StatusCode::OK, n),
+>                     None => (StatusCode::NOT_FOUND, "no such note".to_string()),
+>                 }
+>             }
+>         })
+>         .get("/stats", move || {
+>             let notes = n_stats.clone();
+>             async move {
+>                 let body = serde_json::json!({ "count": notes.lock().unwrap().len() }).to_string();
+>                 let mut res = httpant::IntoResponse::into_response(body);
+>                 res.headers_mut().insert("content-type", httpant::http::HeaderValue::from_static("application/json"));
+>                 res
+>             }
+>         })
+>         .bind("127.0.0.1:0")
+>         .await?;
+>
+>     let base = format!("http://{}", server.addr());
+>     println!("serving with adapter {adapter} on {base}");
+>
+>     let client = Client::new();
+>     let r = client.get(format!("{base}/health")).send().await?;
+>     assert_eq!(r.status(), 200);
+>     assert_eq!(r.text().await?, "ok");
+>
+>     let r = client
+>         .post(format!("{base}/notes"))
+>         .header("x-author", "ada")
+>         .body("hello")
+>         .send()
+>         .await?;
+>     assert_eq!(r.status(), 201);
+>     let id = r.text().await?;
+>     assert_eq!(id, "1");
+>
+>     let r = client.get(format!("{base}/notes/{id}")).send().await?;
+>     assert_eq!(r.status(), 200);
+>     assert_eq!(r.text().await?, "ada: hello");
+>
+>     for missing in ["999", "0", "abc"] {
+>         let r = client.get(format!("{base}/notes/{missing}")).send().await?;
+>         assert_eq!(r.status(), 404);
+>     }
+>
+>     // Exactly at the limit is accepted; one byte over is refused.
+>     let r = client.post(format!("{base}/notes")).body("x".repeat(4096)).send().await?;
+>     assert_eq!(r.status(), 201);
+>     let r = client.post(format!("{base}/notes")).body("x".repeat(4097)).send().await?;
+>     assert_eq!(r.status(), 413);
+>
+>     let r = client.get(format!("{base}/stats")).send().await?;
+>     assert_eq!(r.status(), 200);
+>     assert_eq!(r.headers().get("content-type").unwrap(), "application/json");
+>     let v: serde_json::Value = serde_json::from_str(&r.text().await?).unwrap();
+>     assert_eq!(v["count"], 2);
+>
+>     println!("all checks passed");
+>     if serve {
+>         println!("serving until Ctrl-C");
+>         tokio::signal::ctrl_c().await.expect("cannot listen for Ctrl-C");
+>     }
+>     server.shutdown().await
+> }
+> ```
+>
+> The adapter name is the first argument not starting with `--`; add `--serve` to keep the server running.
+
+### What was done about each finding
+
+| finding | what changed |
+|---|---|
+| status codes, response and request headers, JSON, shared state, what is `IntoResponse`, where the `http` types are | README section "Status, headers, JSON and shared state", with a compiled example |
+| Ctrl-C and the tokio `signal` feature | already said in the README on this branch (not in the 0.9.6 text the agent had) |
+| printing the adapter | `Server::adapter_id`, on this branch |
+| fixed port | left: the examples take `127.0.0.1:0` so they can run anywhere |
+| no header array or `HeaderMap` tuple, no `Body: From<String>`, unhelpful `Handler` error | ROADMAP row 38 |
+| no JSON helper | left: documented as not offered |
