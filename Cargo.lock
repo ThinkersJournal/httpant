@@ -832,6 +832,7 @@ dependencies = [
  "httpant-server",
  "rcgen",
  "serde",
+ "serde_json",
  "tokio",
  "tower",
 ]

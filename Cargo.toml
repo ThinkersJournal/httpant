@@ -43,6 +43,7 @@ httpant-client.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 # The code blocks of src/guide.md are doctests.
 serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 tower.workspace = true
 rcgen.workspace = true
 

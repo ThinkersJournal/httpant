@@ -61,7 +61,8 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-A server program that should stay up waits for something before it calls `shutdown()` (the guide shows waiting for a signal).
+A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
+(tokio feature `signal`); the guide also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
 
 ## Choose the web library
 

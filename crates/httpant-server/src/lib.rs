@@ -174,6 +174,11 @@ impl Server {
         }
     }
 
+    /// The id of the web library this server will run on: `"hyper"`, `"axum"`, ... Useful in a start-up log when the id comes from settings.
+    pub fn adapter_id(&self) -> &'static str {
+        self.adapter.id()
+    }
+
     /// A server on the adapter with this id. An unknown id is an error that lists the ids that exist.
     pub fn with_adapter(id: &str) -> Result<Self> {
         match id {
@@ -424,6 +429,11 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_says_which_adapter_it_runs_on() {
+        assert_eq!(Server::new().adapter_id(), "hyper");
+    }
 
     #[test]
     fn an_unknown_adapter_id_lists_the_ids_that_exist() {
