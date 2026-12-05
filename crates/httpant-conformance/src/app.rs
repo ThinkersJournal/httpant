@@ -52,6 +52,24 @@ async fn stream_panics() -> Response {
     Response::new(Body::new(StreamBody::new(Box::pin(frames))))
 }
 
+/// `/stream-error`: a streaming body whose source fails: "one", then an error.
+async fn stream_errors() -> Response {
+    let frames = futures_util::stream::unfold(0u8, |sent| async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        match sent {
+            0 => Some((Ok(Frame::data(Bytes::from("one"))), 1)),
+            1 => Some((
+                Err(std::io::Error::other(
+                    "conformance: this body stream fails on purpose",
+                )),
+                2,
+            )),
+            _ => None,
+        }
+    });
+    Response::new(Body::new(StreamBody::new(Box::pin(frames))))
+}
+
 async fn cookies() -> Response {
     let mut res = "cookies".into_response();
     res.headers_mut()
@@ -203,6 +221,7 @@ pub fn app_with_gates() -> (App, Gates) {
         .get("/status/:code", status)
         .get("/panic", panics)
         .get("/stream-panic", stream_panics)
+        .get("/stream-error", stream_errors)
         .get("/cookies", cookies)
         .get("/hdr", raw_header)
         .post("/echo", echo_body)
