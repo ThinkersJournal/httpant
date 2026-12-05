@@ -132,6 +132,7 @@ impl ServerAdapter for PoemAdapter {
 }
 
 async fn handle(svc: BoxService, mut req: poem::Request) -> poem::Response {
+    let http1 = req.version() < http::Version::HTTP_2;
     let declared = req
         .headers()
         .get(http::header::CONTENT_LENGTH)
@@ -178,13 +179,22 @@ async fn handle(svc: BoxService, mut req: poem::Request) -> poem::Response {
     if let Some(len) = body.size_hint().exact() {
         out = out.header(http::header::CONTENT_LENGTH, len);
     }
-    let stream = futures_util::stream::unfold(body, |mut body| async move {
+    let stream = futures_util::stream::unfold(body, move |mut body| async move {
         loop {
             match body.frame().await? {
                 Ok(frame) => match frame.into_data() {
                     Ok(data) => return Some((Ok::<Bytes, std::io::Error>(data), body)),
                     Err(_) => continue,
                 },
+                // poem 3.1.12 polls a failed HTTP/1 connection once more (`server.rs`, `serve_connection`), and hyper then writes the
+                // last chunk: the cut body would look complete. Unwinding drops the connection first; `resume_unwind` runs no panic
+                // hook, and poem catches it. With `panic = "abort"` nothing can be unwound, so the body is never finished instead.
+                Err(_) if http1 => {
+                    #[cfg(panic = "unwind")]
+                    std::panic::resume_unwind(Box::new("the response body failed"));
+                    #[cfg(not(panic = "unwind"))]
+                    std::future::pending::<()>().await;
+                }
                 Err(e) => return Some((Err(std::io::Error::other(e)), body)),
             }
         }

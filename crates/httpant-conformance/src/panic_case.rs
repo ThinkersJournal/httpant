@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Case 26: a handler that panics (ROADMAP row 27). The client gets `500` with no body, on every adapter, and the server goes on serving.
-//! A response body that panics part way through is cut off, never ended as if it were complete.
+//! A response body that panics, or reports an error, part way through is cut off, never ended as if it were complete.
 
 use std::time::Duration;
 
@@ -60,6 +60,14 @@ pub fn handler_panics(s: &dyn Subject) -> BoxFuture<'_, Outcome> {
         if let Ok(res) = ask("/stream-panic").await {
             bad.push(format!(
                 "a body that panicked part way arrived as a complete {} response of {} bytes",
+                res.status,
+                res.body.len()
+            ));
+        }
+        // The same for a body whose source reports an error.
+        if let Ok(res) = ask("/stream-error").await {
+            bad.push(format!(
+                "a body that failed part way arrived as a complete {} response of {} bytes",
                 res.status,
                 res.body.len()
             ));
