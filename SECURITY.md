@@ -40,7 +40,7 @@ On axum and poem, idle clients can fill the connection slots: put a proxy with i
 - **Certificates:** issuing, storing, renewing and revoking them is your `CertSource`'s job. The server asks for no client certificate.
 - **Trusted proxies:** list only proxies that overwrite or append the forwarded headers.
 - **Cleartext HTTP/2:** off by default, except on **warp** with the `http2` feature, which accepts it and cannot be told not to. Behind a proxy that inspects only HTTP/1.1, that matters.
-- **The web library underneath:** request parsing, framing (including request smuggling) and HTTP/2's own flood limits are the library's defaults. HTTPAnt neither sets nor tests them. Keep the library up to date.
+- **The web library underneath:** request parsing, framing (including request smuggling) and HTTP/2's own flood limits are the library's defaults. HTTPAnt sets none of them: these are each library's defaults, measured in `docs/HARDENING-PROBES.md`; a request with two `Host` lines is answered `400` by HTTPAnt itself. Keep the library up to date.
 - **Logging:** request paths, headers and bodies are client text; escape them.
 
 ### Client

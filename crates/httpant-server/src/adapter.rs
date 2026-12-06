@@ -160,13 +160,13 @@ impl ServeOptions {
                     self.challenge.clone(),
                     crate::edge::wrap(
                         self.trusted_proxies.clone(),
-                        crate::redirect::wrap(
+                        crate::hosts::wrap(crate::redirect::wrap(
                             self.https_redirect.clone(),
                             crate::interim::wrap(
                                 self.pass_interim,
                                 crate::panics::wrap(self.pass_panics, self.events.clone(), svc),
                             ),
-                        ),
+                        )),
                     ),
                 )),
             ),

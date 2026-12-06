@@ -17,6 +17,7 @@ mod drain;
 mod edge;
 mod events;
 mod grace;
+mod hosts;
 mod hyper_adapter;
 mod idle;
 mod interim;
