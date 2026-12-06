@@ -66,14 +66,14 @@ A server program that should stay up waits for something before it calls `shutdo
 
 ## Status, headers, JSON and shared state
 
-A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)` or a `Result<T, E>`
-of these. To set a response header, make the `Response` first and then change it. `StatusCode`, `header` and the other `http` types are in
+A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`, `(StatusCode, headers, T)` or a `Result<T, E>`
+of these. `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
 `httpant::http`, on both halves. State is whatever the handler's closure captures. There is no JSON type: write the string with `serde_json`
 (`cargo add serde_json`) and set the content type.
 
 ```rust
-use httpant::http::{StatusCode, header::CONTENT_TYPE};
-use httpant::{Client, IntoResponse, Request, Server};
+use httpant::http::{HeaderValue, StatusCode, header::CONTENT_TYPE};
+use httpant::{Client, Request, Server};
 use std::sync::{Arc, Mutex};
 #[tokio::main]
 async fn main() -> httpant::Result<()> {
@@ -89,9 +89,7 @@ async fn main() -> httpant::Result<()> {
                     names.push(name);
                     serde_json::json!({ "count": names.len() }).to_string()
                 };
-                let mut response = (StatusCode::CREATED, json).into_response();
-                response.headers_mut().insert(CONTENT_TYPE, "application/json".parse().expect("a valid value"));
-                response
+                (StatusCode::CREATED, [(CONTENT_TYPE, HeaderValue::from_static("application/json"))], json)
             }
         })
         .bind("127.0.0.1:0")

@@ -13,6 +13,13 @@ pub struct WithRequest;
 /// to four extractors ([`Path`](crate::Path), [`Query`](crate::Query), [`PathParams`](crate::PathParams), or your own [`FromRequest`]), which
 /// are built before the handler runs; one that fails is answered instead, and the handler does not run. Path parameters are also in the
 /// request's extensions as [`PathParams`](crate::PathParams).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be used as a handler",
+    label = "not a handler",
+    note = "a handler is an `async` function or closure that is `Clone + Send + Sync + 'static`, whose future is `Send`",
+    note = "it takes nothing, the `Request`, or one to four extractors (`FromRequest`)",
+    note = "its return type must be `IntoResponse`: for example `&'static str`, `String`, `StatusCode`, `(StatusCode, T)`, `(StatusCode, HeaderMap, T)`, `Response` or a `Result` of these"
+)]
 pub trait Handler<Marker>: Clone + Send + Sync + 'static {
     /// Run the handler.
     fn call(self, req: Request) -> BoxFuture<'static, Response>;

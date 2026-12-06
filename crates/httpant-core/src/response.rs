@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use bytes::Bytes;
-use http::StatusCode;
-use http::header::{CONTENT_TYPE, HeaderValue};
+use http::header::{CONTENT_TYPE, HeaderName, HeaderValue};
+use http::{HeaderMap, StatusCode};
 
 use crate::{Body, BoxError, Error, Response};
 
@@ -78,6 +78,32 @@ impl<T: IntoResponse> IntoResponse for (StatusCode, T) {
     }
 }
 
+/// The headers are set on what `T` becomes: a name given here replaces `T`'s own header of that name (its `content-type`, for one), and a
+/// name that is in the map more than once keeps all its values.
+impl<T: IntoResponse> IntoResponse for (StatusCode, HeaderMap, T) {
+    fn into_response(self) -> Response {
+        let (status, headers, body) = self;
+        let mut res = (status, body).into_response();
+        res.headers_mut().extend(headers);
+        res
+    }
+}
+
+/// Like the [`HeaderMap`] form, for a fixed list such as `[(header::LOCATION, HeaderValue::from_static("/new"))]`. A name listed twice is
+/// sent twice.
+impl<T: IntoResponse, const N: usize> IntoResponse
+    for (StatusCode, [(HeaderName, HeaderValue); N], T)
+{
+    fn into_response(self) -> Response {
+        let (status, list, body) = self;
+        let mut headers = HeaderMap::new();
+        for (name, value) in list {
+            headers.append(name, value);
+        }
+        (status, headers, body).into_response()
+    }
+}
+
 impl<T: IntoResponse, E: IntoResponse> IntoResponse for Result<T, E> {
     fn into_response(self) -> Response {
         match self {
@@ -117,6 +143,36 @@ mod tests {
         let res = (StatusCode::IM_A_TEAPOT, "short and stout").into_response();
         assert_eq!(res.status().as_u16(), 418);
         assert_eq!(text(res).await, "short and stout");
+    }
+
+    #[tokio::test]
+    async fn given_headers_replace_the_bodys_own_and_repeats_are_kept() {
+        use http::header::SET_COOKIE;
+        let res = (
+            StatusCode::CREATED,
+            [
+                (CONTENT_TYPE, HeaderValue::from_static("application/json")),
+                (SET_COOKIE, HeaderValue::from_static("a=1")),
+                (SET_COOKIE, HeaderValue::from_static("b=2")),
+            ],
+            "{}",
+        )
+            .into_response();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let types: Vec<_> = res.headers().get_all(CONTENT_TYPE).iter().collect();
+        assert_eq!(types, ["application/json"]);
+        let cookies: Vec<_> = res.headers().get_all(SET_COOKIE).iter().collect();
+        assert_eq!(cookies, ["a=1", "b=2"]);
+        assert_eq!(text(res).await, "{}");
+    }
+
+    #[tokio::test]
+    async fn a_header_map_keeps_the_content_type_it_does_not_name() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-id", HeaderValue::from_static("7"));
+        let res = (StatusCode::OK, headers, "hi").into_response();
+        assert_eq!(res.headers()["x-id"], "7");
+        assert_eq!(res.headers()[CONTENT_TYPE], "text/plain; charset=utf-8");
     }
 
     #[tokio::test]
