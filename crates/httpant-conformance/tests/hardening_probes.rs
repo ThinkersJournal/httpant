@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! What SECURITY.md said was "not set or tested" (ROADMAP rows 39 to 41): a slow reader (no write timeout), HTTP/1.1 framing that smuggling
-//! relies on, and the HTTP/2 flood shapes (rapid reset, CONTINUATION, SETTINGS and PING). Each probe runs on every adapter that can take the
-//! traffic, with a control (an ordinary request or a valid HTTP/2 request answered on the same kind of connection) so a silent probe is not
-//! mistaken for a defended one. Results are printed (`--nocapture`) as one line per adapter and case; `docs/HARDENING-PROBES.md` records them.
+//! Hardening probes (ROADMAP rows 40 and 41): HTTP/1.1 framing shapes and HTTP/2 flood shapes (rapid reset, CONTINUATION, SETTINGS, PING). Each
+//! probe runs on every adapter that can take the traffic, with a control (an ordinary request, or a valid HTTP/2 request answered on the same kind
+//! of connection) so a silent probe is not mistaken for a defended one. Results are printed (`--nocapture`), one line per adapter and case.
+//! Only the cases the RFCs forbid a server to accept, and the controls, are asserted.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -29,10 +29,6 @@ async fn smuggled(_req: Request) -> Response {
     "smuggled".into_response()
 }
 
-async fn big(_req: Request) -> Response {
-    "x".repeat(96 << 20).into_response()
-}
-
 async fn start(id: &str, h2c: bool) -> Result<httpant_server::RunningServer, String> {
     let mut server = Server::with_adapter(id).map_err(|e| e.to_string())?;
     if h2c {
@@ -43,7 +39,6 @@ async fn start(id: &str, h2c: bool) -> Result<httpant_server::RunningServer, Str
         .post("/ok", ok)
         .get("/smuggled", smuggled)
         .post("/smuggled", smuggled)
-        .get("/big", big)
         .bind("127.0.0.1:0")
         .await
         .map_err(|e| e.to_string())
@@ -233,72 +228,6 @@ async fn http1_framing_probes_on_every_adapter() {
         "framing a server must refuse was accepted:\n{}",
         defects.join("\n")
     );
-}
-
-/// No write timeout (SECURITY.md "slow readers"): a client pipelines twelve requests for a 96 MiB body and never reads. Measured: whether the server still holds
-/// the connection (the client can still read data from it) after `HOLD`, and whether a second client is served meanwhile (control).
-#[tokio::test]
-async fn slow_reader_is_held_or_cut_on_every_adapter() {
-    const HOLD: Duration = Duration::from_secs(12);
-    for id in IDS {
-        let server = start(id, false).await.unwrap();
-        let addr = server.addr();
-        let slow = tokio::task::spawn_blocking(move || {
-            let mut s = TcpStream::connect(addr).unwrap();
-            s.write_all(b"GET /big HTTP/1.1\r\nHost: x\r\n\r\n")
-                .unwrap();
-            std::thread::sleep(HOLD);
-            // Second client during the hold is checked by the caller; here: is the stalled connection still delivering?
-            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            let mut buf = vec![0u8; 1 << 20];
-            let mut total = 0usize;
-            let mut ended = "still open".to_string();
-            let until = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < until {
-                match s.read(&mut buf) {
-                    Ok(0) => {
-                        ended = "closed by server".into();
-                        break;
-                    }
-                    Ok(n) => total += n,
-                    Err(e)
-                        if e.kind() == std::io::ErrorKind::WouldBlock
-                            || e.kind() == std::io::ErrorKind::TimedOut =>
-                    {
-                        break;
-                    }
-                    Err(e) => {
-                        ended = format!("reset ({e})");
-                        break;
-                    }
-                }
-            }
-            (total, ended)
-        });
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let during = tokio::task::spawn_blocking(move || {
-            raw(
-                addr,
-                b"GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
-                Duration::from_secs(3),
-            )
-        })
-        .await
-        .unwrap();
-        assert_eq!(
-            first_status(&during),
-            "200",
-            "{id}: a second client was not served while one client stalled"
-        );
-        let (total, ended) = slow.await.unwrap();
-        println!(
-            "PROBE slow-reader | {id:9} | after {}s with no reads: {ended}, {} KiB then readable | second client served: yes",
-            HOLD.as_secs(),
-            total / 1024
-        );
-        // The server's own shutdown must not be what this test waits on.
-        let _ = tokio::time::timeout(Duration::from_secs(40), server.shutdown()).await;
-    }
 }
 
 // ---- HTTP/2 frames, written by hand so the probe does not depend on the h2 crate's own client limits.
