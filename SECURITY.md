@@ -35,7 +35,7 @@ On axum and poem, idle clients can fill the connection slots: put a proxy with i
 
 - **Time limit for a handler:** none by default. `tower-http`'s `TimeoutLayer` through `.layer()` bounds the time until the response head; a body still streaming is not bounded by it.
 - **A cut response to an HTTP/1.0 client:** if a response body of unknown length fails part way, five adapters can only close the connection, which in HTTP/1.0 is also how a complete body ends, so the client cannot tell. `actix-web` answers an HTTP/1.0 request with chunked framing instead. A proxy may speak HTTP/1.0 to you (nginx has done so unless `proxy_http_version 1.1` is set). Set the proxy to HTTP/1.1, or send a `Content-Length` when a short body would matter.
-- **Slow readers:** HTTPAnt sets no write timeout.
+- **Slow readers and HTTP/2 floods:** HTTPAnt sets no write timeout and no HTTP/2 frame-rate limit; put a proxy or limits in front for untrusted clients.
 - **Rate limits, per-client limits, authentication, authorisation, CSRF, CORS, security headers:** not provided (Tower layers apply through `.layer()`).
 - **Certificates:** issuing, storing, renewing and revoking them is your `CertSource`'s job. The server asks for no client certificate.
 - **Trusted proxies:** list only proxies that overwrite or append the forwarded headers.
