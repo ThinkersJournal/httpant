@@ -1,0 +1,3 @@
+kind: Duplicate `Host` is refused, and the hardening probes
+---
+A request with more than one `Host` header line is answered `400` on every adapter before routing (RFC 9112 section 3.2 says a server MUST; measured: actix-web did, hyper, axum, poem, salvo and warp passed it on, so a proxy and an origin could disagree about which site a request was for). New `crates/httpant-conformance/tests/hardening_probes.rs` measures, on every adapter and with a control each, thirteen HTTP/1.1 framing shapes, a client that stops reading, and rapid reset, CONTINUATION, SETTINGS and PING floods over cleartext HTTP/2; results in `docs/HARDENING-PROBES.md`. Verified: the duplicate-`Host` probe fails on five adapters with the wrapper removed and passes with it.
