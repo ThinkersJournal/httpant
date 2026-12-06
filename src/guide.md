@@ -73,6 +73,55 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
+## JSON, headers and status
+
+There is no JSON extractor: read the body with a limit and use `serde_json` (add it to your `Cargo.toml`). On the client,
+`header` adds a request header, and the response has `status()` and `headers()`; a status such as `404` is a response, not an `Err`.
+
+```rust
+use httpant::http::{StatusCode, header::CONTENT_TYPE};
+use httpant::{Client, IntoResponse, Request, Response, Server};
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Greeting {
+    name: String,
+}
+
+async fn greet(req: Request) -> Response {
+    let body = match req.into_body().bytes(64 * 1024).await {
+        Ok(body) => body,
+        Err(e) => return e.into_response(),
+    };
+    let Ok(greeting) = serde_json::from_slice::<Greeting>(&body) else {
+        return (StatusCode::BAD_REQUEST, "expected {\"name\": ...}").into_response();
+    };
+    let mut response = serde_json::json!({ "hello": greeting.name }).to_string().into_response();
+    response.headers_mut().insert(CONTENT_TYPE, "application/json".parse().expect("a valid value"));
+    response
+}
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new().post("/greet", greet).bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/greet", server.addr());
+    let client = Client::new();
+
+    let reply = client
+        .post(&url)
+        .header("content-type", "application/json")
+        .body(r#"{"name":"ada"}"#)
+        .send()
+        .await?;
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(reply.headers()[CONTENT_TYPE], "application/json");
+    assert_eq!(reply.text().await?, r#"{"hello":"ada"}"#);
+
+    let refused = client.post(&url).body("not json").send().await?;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    server.shutdown().await
+}
+```
+
 ## Errors
 
 A handler may return `Result<T, E>` where both are [`IntoResponse`](crate::IntoResponse). Give your error type the status and the words the
@@ -217,7 +266,8 @@ handler runs unless you add one: `TimeoutLayer` from `tower-http`, through `.lay
 that is still streaming). Its trace, CORS and compression layers apply the same way. Behind a proxy or load balancer, list it in
 [`TrustedProxies`](crate::server::TrustedProxies), or every client appears to be the proxy. Register
 [`on_event`](crate::Server::on_event) so that failed accepts and handler panics reach your log. [`ServerSettings`](crate::server::ServerSettings)
-carries the adapter, address, grace and limits from a configuration file.
+carries the adapter, address, grace and limits from a configuration file;
+[`Server::adapter_id`](crate::Server::adapter_id) says which adapter you got.
 
 ```rust
 use httpant::server::{Limits, Origin, ServerEvent, TrustedProxies};
@@ -284,4 +334,4 @@ async fn main() -> httpant::Result<()> {
 ## What is not offered
 
 HTTPAnt has no helpers for WebSockets or other protocol upgrades (a handler's `101` answers `500`), multipart forms, static files, cookies,
-sessions, authentication, compression, CORS or templates, and no JSON extractor: read the body and use `serde_json`.
+sessions, authentication, compression, CORS or templates, and no JSON extractor (see [JSON, headers and status](#json-headers-and-status)).

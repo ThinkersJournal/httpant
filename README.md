@@ -61,7 +61,49 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-A server program that should stay up waits for something before it calls `shutdown()` (the guide shows waiting for a signal).
+A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
+(tokio feature `signal`); the guide also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
+
+## Status, headers, JSON and shared state
+
+A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)` or a `Result<T, E>`
+of these. To set a response header, make the `Response` first and then change it. `StatusCode`, `header` and the other `http` types are in
+`httpant::http`, on both halves. State is whatever the handler's closure captures. There is no JSON type: write the string with `serde_json`
+(`cargo add serde_json`) and set the content type.
+
+```rust
+use httpant::http::{StatusCode, header::CONTENT_TYPE};
+use httpant::{Client, IntoResponse, Request, Server};
+use std::sync::{Arc, Mutex};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let names = Arc::new(Mutex::new(Vec::<String>::new()));
+    let server = Server::new()
+        .post("/names", move |req: Request| {
+            let names = names.clone();
+            async move {
+                // A request header; the client sets it with `.header(name, value)`.
+                let name = req.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("anonymous").to_string();
+                let json = {
+                    let mut names = names.lock().expect("not poisoned");
+                    names.push(name);
+                    serde_json::json!({ "count": names.len() }).to_string()
+                };
+                let mut response = (StatusCode::CREATED, json).into_response();
+                response.headers_mut().insert(CONTENT_TYPE, "application/json".parse().expect("a valid value"));
+                response
+            }
+        })
+        .bind("127.0.0.1:0")
+        .await?;
+    let url = format!("http://{}/names", server.addr());
+    let reply = Client::new().post(url).header("x-name", "ada").send().await?;
+    assert_eq!(reply.status(), StatusCode::CREATED);
+    assert_eq!(reply.headers()[CONTENT_TYPE], "application/json");
+    assert_eq!(reply.text().await?, r#"{"count":1}"#);
+    server.shutdown().await
+}
+```
 
 ## Choose the web library
 

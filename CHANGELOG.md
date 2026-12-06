@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.7] - 2026-12-05
+
+- New: `Server::adapter_id` says which web library a server runs on.
+- `SECURITY.md`: an HTTP/1.0 client cannot tell a cut response of unknown length from a complete one (five adapters), and what to do.
+- Guide: a JSON handler, and how the client sends headers and reads the status. README: how a server stays up; status, headers, JSON and shared state, with an example.
+
 ## [0.9.6] - 2026-12-04
 
 - Fix: in every `httpant-server` release from 0.5.19 up to this one (published: 0.5.19, 0.5.21, 0.5.22, 0.7.1, 0.7.5, 0.7.10, 0.9.0, 0.9.2, 0.9.3, 0.9.4, 0.9.5) with the `poem` feature (HTTP/1.x), a response body stream that returned an error was ended as a
