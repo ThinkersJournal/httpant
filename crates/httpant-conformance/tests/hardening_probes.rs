@@ -543,3 +543,238 @@ async fn http2_flood_probes_on_every_adapter() {
         let _ = tokio::time::timeout(Duration::from_secs(40), server.shutdown()).await;
     }
 }
+
+// ---- HTTP/2 over TLS (row 41, the TLS part): the same four flood shapes, through HTTPAnt's own TLS acceptor, with `h2` negotiated by ALPN.
+
+mod tls_h2 {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use httpant_core::BoxFuture;
+    use httpant_server::{CertSource, CertSourceError, ServerCert, TlsAcceptor};
+    use rustls::pki_types::{CertificateDer, ServerName};
+    use tokio::net::TcpStream as TokioTcp;
+    use tokio_rustls::TlsConnector;
+
+    struct Source(Arc<ServerCert>);
+
+    impl CertSource for Source {
+        fn cert_for<'a>(
+            &'a self,
+            _name: Option<&'a str>,
+        ) -> BoxFuture<'a, Result<Option<Arc<ServerCert>>, CertSourceError>> {
+            Box::pin(async move { Ok(Some(Arc::clone(&self.0))) })
+        }
+    }
+
+    type Gen = Box<dyn FnMut(usize) -> Option<Vec<u8>> + Send>;
+
+    /// HPACK for `GET https://localhost/ok` (`:scheme https` is index 7).
+    fn block() -> Vec<u8> {
+        let mut b = vec![0x82, 0x87, 0x04, 0x03];
+        b.extend_from_slice(b"/ok");
+        b.extend_from_slice(&[0x01, 0x09]);
+        b.extend_from_slice(b"localhost");
+        b
+    }
+
+    /// Connect, offer `h2`, and return the stream only if the server picked it.
+    async fn connect(
+        addr: SocketAddr,
+        c: &TlsConnector,
+    ) -> Result<tokio_rustls::client::TlsStream<TokioTcp>, String> {
+        let tcp = TokioTcp::connect(addr).await.map_err(|e| e.to_string())?;
+        let tls = c
+            .connect(ServerName::try_from("localhost".to_owned()).unwrap(), tcp)
+            .await
+            .map_err(|e| format!("handshake: {e}"))?;
+        match tls.get_ref().1.alpn_protocol() {
+            Some(b"h2") => Ok(tls),
+            other => Err(format!(
+                "ALPN picked {:?}, not h2",
+                other.map(|p| String::from_utf8_lossy(p).into_owned())
+            )),
+        }
+    }
+
+    async fn control(addr: SocketAddr, c: &TlsConnector) -> bool {
+        let Ok(mut tls) = connect(addr, c).await else {
+            return false;
+        };
+        let mut out = PREFACE.to_vec();
+        out.extend(frame(4, 0, 0, &[]));
+        out.extend(frame(1, 0x4 | 0x1, 1, &block()));
+        if tls.write_all(&out).await.is_err() {
+            return false;
+        }
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 4096];
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until {
+            match tokio::time::timeout(Duration::from_millis(300), tls.read(&mut buf)).await {
+                Ok(Ok(0)) | Ok(Err(_)) => break,
+                Ok(Ok(n)) => seen.extend_from_slice(&buf[..n]),
+                Err(_) => {}
+            }
+            if frames(&seen)
+                .iter()
+                .any(|(k, _, st, _)| *k == 1 && *st == 1)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    async fn flood(addr: SocketAddr, c: &TlsConnector, mut next: Gen) -> H2Result {
+        let tls = match connect(addr, c).await {
+            Ok(t) => t,
+            Err(e) => {
+                return H2Result {
+                    sent_frames: 0,
+                    sent_bytes: 0,
+                    ended: format!("not run: {e}"),
+                    goaway: None,
+                };
+            }
+        };
+        let (mut rd, mut wr) = tokio::io::split(tls);
+        let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (s2, c2) = (seen.clone(), closed.clone());
+        let reader = tokio::spawn(async move {
+            let mut buf = [0u8; 8192];
+            loop {
+                match rd.read(&mut buf).await {
+                    Ok(0) | Err(_) => {
+                        c2.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                    Ok(n) => s2.lock().unwrap().extend_from_slice(&buf[..n]),
+                }
+            }
+        });
+        let _ = wr.write_all(PREFACE).await;
+        let _ = wr.write_all(&frame(4, 0, 0, &[])).await;
+        let (mut sent_frames, mut sent_bytes) = (0usize, 0usize);
+        let mut failed: Option<String> = None;
+        let mut i = 0;
+        while let Some(bytes) = next(i) {
+            i += 1;
+            match tokio::time::timeout(Duration::from_secs(5), wr.write_all(&bytes)).await {
+                Ok(Ok(())) => {
+                    sent_frames += 1;
+                    sent_bytes += bytes.len();
+                }
+                Ok(Err(e)) => {
+                    failed = Some(format!("write failed ({})", e.kind()));
+                    break;
+                }
+                Err(_) => {
+                    failed = Some("server stopped reading (write stalled 5 s)".into());
+                    break;
+                }
+            }
+        }
+        let alive = failed.is_none() && wr.write_all(&frame(6, 0, 0, b"alivechk")).await.is_ok();
+        let until = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if closed.load(Ordering::SeqCst) || (alive && has_ping_ack(&seen.lock().unwrap())) {
+                break;
+            }
+        }
+        let seen = seen.lock().unwrap().clone();
+        let ended = if let Some(w) = failed {
+            w
+        } else if closed.load(Ordering::SeqCst) {
+            "closed by server".into()
+        } else if alive && has_ping_ack(&seen) {
+            "alive (PING answered)".into()
+        } else {
+            "open but silent (no PING ack in 4 s)".into()
+        };
+        reader.abort();
+        H2Result {
+            sent_frames,
+            sent_bytes,
+            ended,
+            goaway: find_goaway(&seen),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn http2_flood_probes_over_tls_on_every_adapter() {
+        let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let cert = ServerCert::from_pem(
+            made.cert.pem().as_bytes(),
+            made.signing_key.serialize_pem().as_bytes(),
+        )
+        .unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(CertificateDer::from(made.cert.der().to_vec()))
+            .unwrap();
+        let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        cfg.alpn_protocols = vec![b"h2".to_vec()];
+        let connector = TlsConnector::from(Arc::new(cfg));
+
+        for id in ["hyper", "axum", "actix-web", "poem", "salvo"] {
+            let server = Server::with_adapter(id)
+                .unwrap()
+                .tls(TlsAcceptor::new(Source(Arc::new(cert.clone()))))
+                .get("/ok", ok)
+                .bind("127.0.0.1:0")
+                .await
+                .unwrap();
+            let addr = server.addr();
+            if !control(addr, &connector).await {
+                println!(
+                    "PROBE tls-h2 all           | {id:9} | not applicable: h2 not negotiated or control request unanswered"
+                );
+                let _ = tokio::time::timeout(Duration::from_secs(40), server.shutdown()).await;
+                continue;
+            }
+            let b = block();
+            let rr: Gen = Box::new(move |i| {
+                (i < 100_000).then(|| {
+                    let s = 1 + 2 * i as u32;
+                    let mut both = frame(1, 0x4 | 0x1, s, &b);
+                    both.extend(frame(3, 0, s, &8u32.to_be_bytes()));
+                    both
+                })
+            });
+            report("rapid-reset", id, &flood(addr, &connector, rr).await);
+            let cont: Gen = Box::new(|i| {
+                if i == 0 {
+                    Some(frame(1, 0x1, 1, &[0x82, 0x87]))
+                } else if i <= 4096 {
+                    Some(frame(9, 0, 1, &vec![0x40u8; 16384]))
+                } else {
+                    None
+                }
+            });
+            report("continuation", id, &flood(addr, &connector, cont).await);
+            let st: Gen = Box::new(|i| (i < 100_000).then(|| frame(4, 0, 0, &[])));
+            report("settings", id, &flood(addr, &connector, st).await);
+            let pg: Gen = Box::new(|i| (i < 100_000).then(|| frame(6, 0, 0, b"floodpng")));
+            report("ping", id, &flood(addr, &connector, pg).await);
+            let after = control(addr, &connector).await;
+            println!(
+                "PROBE tls-h2 after         | {id:9} | a new TLS h2 connection is still answered: {after}"
+            );
+            assert!(
+                after,
+                "{id}: the server stopped answering new TLS connections after the floods"
+            );
+            let _ = tokio::time::timeout(Duration::from_secs(40), server.shutdown()).await;
+        }
+    }
+}
