@@ -46,7 +46,7 @@ Status: `next` (do now, in this order), `later`, `blocked` (needs a decision or 
 | 39 | Write timeout (SECURITY.md "not set or tested"; pm-ants TASK 2026-12-06) | **decided: document only** (pm-ants 2026-12-07) | HTTPAnt sets no write timeout (SECURITY.md, #103). Opt-in knob: row 42. |
 | 40 | HTTP/1.1 request smuggling shapes per adapter | **done** (run, 13 shapes x 6 adapters, controls) | `docs/HARDENING-PROBES.md`. HTTPAnt now answers `400` to two `Host` lines itself (`crates/httpant-server/src/hosts.rs`). |
 | 41 | HTTP/2 flood shapes (rapid reset, CONTINUATION, SETTINGS, PING) | **done** (cleartext on five adapters, TLS on four) | `docs/HARDENING-PROBES.md`. actix-web is not probed: no h2c, and HTTP/1.1 only over TLS. |
-| 42 | Opt-in write-idle timeout knob (pm-ants 2026-12-07, option c) | open | Off by default, per adapter that exposes a write-idle hook; none set by HTTPAnt today. Needs a slow-reader probe as its before/after. |
+| 42 | Opt-in write-idle timeout knob (pm-ants 2026-12-07, option c) | open | Off by default, per adapter that exposes a write-idle hook; none set by HTTPAnt today. Needs a slow-reader probe as its before/after. Scoping (read, not run): a body wrapper cannot cut a blocked writer (nothing polls it); the cut needs an `AsyncWrite` wrapper on the stream that fails a write pending longer than the knob. HTTPAnt owns the stream on hyper, on the TLS path of every adapter, and (through the `preface_guard` listeners) on axum, poem and salvo; actix-web's plain listener and warp expose no stream hook, so they would stay without the knob and say so. |
 
 ## First-release gate (EXPECTATIONS 6.24: easy is the product)
 
