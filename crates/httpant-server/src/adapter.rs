@@ -141,7 +141,8 @@ impl ServeOptions {
     /// The connection limit as a gate the accept loop passes through (see [`ConnectionGate`](crate::ConnectionGate)). Fails, before anything is
     /// accepted, when the process cannot hold that many connections.
     pub fn connection_gate(&self) -> Result<crate::ConnectionGate> {
-        crate::ConnectionGate::new(self.limits.max_connections)
+        Ok(crate::ConnectionGate::new(self.limits.max_connections)?
+            .write_idle(self.limits.write_idle_timeout))
     }
 
     /// The grace period and its switch; an adapter hands it to [`RunningServer::new`].

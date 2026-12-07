@@ -46,16 +46,18 @@ impl ServerAdapter for WarpAdapter {
         } else {
             Support::No
         };
+        // HTTPAnt cannot reach warp's accept loop (its `Accept` is private), so `Limits::max_connections` is not enforced: said in
+        // the capability documents, and conformance case 22 holds the declaration.
+        c.connection_limit = Support::No;
+        // The library gives HTTPAnt no way to set a head read timeout, so it keeps its own default (measured in `docs/LIMITS-BY-ADAPTER.md`); case 23 holds this.
+        c.header_read_timeout = Support::No;
         c.h2c_refusable = if cfg!(feature = "http2") {
-            // HTTPAnt cannot reach warp's accept loop (its `Accept` is private), so `Limits::max_connections` is not enforced: said in
-            // the capability documents, and conformance case 22 holds the declaration.
-            c.connection_limit = Support::No;
-            // The library gives HTTPAnt no way to set a head read timeout, so it keeps its own default (measured in `docs/LIMITS-BY-ADAPTER.md`); case 23 holds this.
-            c.header_read_timeout = Support::No;
             Support::No
         } else {
             Support::Yes
         };
+        // `Limits::write_idle_timeout`: warp's accept loop is private, HTTPAnt never holds the stream.
+        c.write_idle_timeout = Support::No;
         c
     }
 

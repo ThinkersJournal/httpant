@@ -25,6 +25,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::server::TlsStream;
 
+use crate::write_idle::WriteIdle;
 use crate::{Grace, RunningServer, TlsAcceptor};
 
 /// Counts requests in flight: held from the head to the last byte of the response body, so shutdown can wait for exactly those.
@@ -52,7 +53,7 @@ impl Drop for InFlightGuard {
 
 /// A finished TLS stream, as actix-http reads and writes it.
 struct Io(
-    TlsStream<TcpStream>,
+    TlsStream<WriteIdle<TcpStream>>,
     #[allow(dead_code)] crate::ConnectionPermit,
 );
 
@@ -114,6 +115,7 @@ pub(crate) async fn serve(
             backoff = crate::events::AcceptBackoff::new();
             let (tls, ready_tx) = (tls.clone(), ready_tx.clone());
             tokio::spawn(async move {
+                let stream = WriteIdle::new(stream, permit.write_idle);
                 if let Ok(stream) = tls.accept(stream).await {
                     // `h2` is never offered on this listener (see `ActixAdapter::capabilities`), so every connection is HTTP/1.1.
                     let _ = ready_tx

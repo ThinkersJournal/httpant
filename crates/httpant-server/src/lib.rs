@@ -44,6 +44,7 @@ mod tls_audit;
 mod tls_listener;
 #[cfg(feature = "warp")]
 mod warp_adapter;
+mod write_idle;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.11] - 2026-12-07
+
+`Limits::write_idle_timeout` closes a connection whose writes make no progress for the given time. It is off by default. It is enforced on hyper, axum, poem and salvo, on actix-web over TLS only, and not on warp (`Capabilities::write_idle_timeout`); it does not see HTTP/2 flow control. Without it, as measured on all six adapters (0.9.10, Windows loopback, debug build, one run), a client that asked for a streamed body and never read it was still connected after 32 s, with the server holding the body after pulling about 1 MiB or less. The `warp` adapter now declares `connection_limit` and `header_read_timeout` as `No` without the `http2` feature too (they read `Unknown` there). The hardening probes also run the HTTP/2 flood shapes through the TLS listeners (`docs/HARDENING-PROBES.md`).
+
 ## [0.9.10] - 2026-12-06
 
 `SECURITY.md` now states that HTTPAnt sets no write timeout and no HTTP/2 frame-rate limit, and advises a proxy or limits in front of untrusted clients. Documentation only; no code changed. Verified by reading the rendered line against the `Slow readers` entry it replaces.
