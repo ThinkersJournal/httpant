@@ -43,6 +43,9 @@ pub struct Capabilities {
     /// Enforces `Limits::header_read_timeout` (a client that does not finish its request head in time is cut off). `No` means the library gives
     /// HTTPAnt no way to set one (axum, poem, warp) and what it does by default is what a client gets: said in the capability documents.
     pub header_read_timeout: Support,
+    /// Enforces `Limits::write_idle_timeout` (off unless set) on cleartext and TLS listeners alike. `No` means HTTPAnt does not hold the stream
+    /// on at least the cleartext listener: warp, and actix-web (which does enforce it over TLS).
+    pub write_idle_timeout: Support,
     /// The body limit the adapter applies unless told otherwise, in bytes.
     pub default_body_limit: usize,
 }
@@ -60,6 +63,7 @@ impl Default for Capabilities {
             h2c_refusable: Support::Unknown,
             connection_limit: Support::Unknown,
             header_read_timeout: Support::Unknown,
+            write_idle_timeout: Support::Unknown,
             default_body_limit: DEFAULT_BODY_LIMIT,
         }
     }

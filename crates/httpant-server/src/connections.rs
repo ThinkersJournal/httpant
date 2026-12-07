@@ -6,6 +6,7 @@
 //! connection ends, because the [`ConnectionPermit`] travels with the connection. Every adapter whose accept loop HTTPAnt can reach uses the
 //! same gate, so the limit means the same thing on each; warp's accept loop is private to warp (`Capabilities::connection_limit` says so).
 use std::sync::Arc;
+use std::time::Duration;
 
 #[cfg(unix)]
 use httpant_core::Error;
@@ -20,6 +21,8 @@ const FILE_RESERVE: usize = 256;
 #[derive(Clone, Debug)]
 pub struct ConnectionGate {
     slots: Option<Arc<Semaphore>>,
+    /// [`Limits::write_idle_timeout`](crate::Limits::write_idle_timeout), handed to each connection with its permit.
+    write_idle: Duration,
 }
 
 impl ConnectionGate {
@@ -33,24 +36,37 @@ impl ConnectionGate {
         check_open_files(max)?;
         Ok(Self {
             slots: Some(Arc::new(Semaphore::new(max))),
+            write_idle: Duration::ZERO,
         })
     }
 
     /// A gate that never waits.
     pub fn off() -> Self {
-        Self { slots: None }
+        Self {
+            slots: None,
+            write_idle: Duration::ZERO,
+        }
+    }
+
+    pub(crate) fn write_idle(mut self, idle: Duration) -> Self {
+        self.write_idle = idle;
+        self
     }
 
     /// Wait for a slot. The permit is held by the connection and gives the slot back when it is dropped.
     pub async fn admit(&self) -> ConnectionPermit {
-        match &self.slots {
-            Some(slots) => ConnectionPermit(Some(
+        let slot = match &self.slots {
+            Some(slots) => Some(
                 Arc::clone(slots)
                     .acquire_owned()
                     .await
                     .expect("the semaphore is never closed"),
-            )),
-            None => ConnectionPermit(None),
+            ),
+            None => None,
+        };
+        ConnectionPermit {
+            _slot: slot,
+            write_idle: self.write_idle,
         }
     }
 
@@ -62,27 +78,30 @@ impl ConnectionGate {
 
 /// A slot of the [`ConnectionGate`], held for as long as its connection is open.
 #[derive(Debug)]
-pub struct ConnectionPermit(#[allow(dead_code)] Option<OwnedSemaphorePermit>);
+pub struct ConnectionPermit {
+    _slot: Option<OwnedSemaphorePermit>,
+    pub(crate) write_idle: Duration,
+}
 
 /// A connection's I/O with its slot in the [`ConnectionGate`] riding along: the slot goes back when the I/O is dropped, whichever library
 /// owns it by then.
-#[cfg(any(feature = "axum", feature = "poem", feature = "salvo", feature = "tls"))]
+#[cfg(any(feature = "axum", feature = "poem", feature = "salvo"))]
 pub(crate) struct Held<T> {
-    inner: T,
+    inner: crate::write_idle::WriteIdle<T>,
     _permit: ConnectionPermit,
 }
 
-#[cfg(any(feature = "axum", feature = "poem", feature = "salvo", feature = "tls"))]
+#[cfg(any(feature = "axum", feature = "poem", feature = "salvo"))]
 impl<T> Held<T> {
     pub(crate) fn new(inner: T, permit: ConnectionPermit) -> Self {
         Self {
-            inner,
+            inner: crate::write_idle::WriteIdle::new(inner, permit.write_idle),
             _permit: permit,
         }
     }
 }
 
-#[cfg(any(feature = "axum", feature = "poem", feature = "salvo", feature = "tls"))]
+#[cfg(any(feature = "axum", feature = "poem", feature = "salvo"))]
 mod held_io {
     use std::io;
     use std::pin::Pin;

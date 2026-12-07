@@ -51,6 +51,8 @@ impl ServerAdapter for HyperAdapter {
         c.connection_limit = Support::Yes;
         // `Limits::header_read_timeout` is set on the library's own head timer; conformance case 23.
         c.header_read_timeout = Support::Yes;
+        // `Limits::write_idle_timeout`: HTTPAnt wraps the connection's stream (`write_idle.rs`); `tests/write_idle.rs`.
+        c.write_idle_timeout = Support::Yes;
         c
     }
 
@@ -103,6 +105,7 @@ impl ServerAdapter for HyperAdapter {
                             let tls = tls.clone();
                             conns.spawn(async move {
                                 // Held until the connection ends, handshake included.
+                                let stream = crate::write_idle::WriteIdle::new(stream, permit.write_idle);
                                 let _permit = permit;
                                 #[cfg(feature = "tls")]
                                 if let Some(acceptor) = tls {

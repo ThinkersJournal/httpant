@@ -29,6 +29,7 @@ use tower::ServiceExt;
 /// | request body stalled (no data for this long, while a handler waits for it) | `408` | 60 s |
 /// | open connections | accepting pauses until one closes | 10,000 |
 /// | request head (headers) not complete within this time of the connection starting to read it | the connection is closed | 30 s |
+/// | the connection takes no response bytes for this long | the connection is closed | off |
 ///
 /// A body over its limit is refused at once when its `Content-Length` says so; a body that grows past it while streaming (chunked, or a lying
 /// `Content-Length`) fails the read with [`httpant_core::Error::BodyTooLarge`], which the handler's error mapping answers with `413`.
@@ -73,6 +74,11 @@ pub struct Limits {
     /// there. `Duration::ZERO` switches it off ([`Limits::unlimited`] does). Enforced on hyper, actix-web and salvo; **not on axum, poem and warp**,
     /// which give HTTPAnt no way to set one (`Capabilities::header_read_timeout`, `docs/LIMITS-BY-ADAPTER.md`).
     pub header_read_timeout: Duration,
+    /// Longest a write to a connection may make no progress before the connection is closed. **Off by default** (`Duration::ZERO`). An idle
+    /// time, not a total: a long download that keeps moving is never cut, and neither is a response with nothing to send for a while.
+    /// It watches the socket, so an HTTP/2 client that keeps reading but stops granting flow-control window is not caught. Enforced on
+    /// hyper, axum, poem and salvo; on actix-web over TLS only; **not on warp** (`Capabilities::write_idle_timeout`).
+    pub write_idle_timeout: Duration,
 }
 
 /// The default for [`Limits::header_read_timeout`].
@@ -103,6 +109,7 @@ impl Default for Limits {
             body_read_timeout: DEFAULT_BODY_READ_TIMEOUT,
             max_connections: DEFAULT_MAX_CONNECTIONS,
             header_read_timeout: DEFAULT_HEADER_READ_TIMEOUT,
+            write_idle_timeout: Duration::ZERO,
         }
     }
 }
@@ -120,6 +127,7 @@ impl Limits {
             body_read_timeout: Duration::ZERO,
             max_connections: 0,
             header_read_timeout: Duration::ZERO,
+            write_idle_timeout: Duration::ZERO,
         }
     }
 
@@ -174,6 +182,12 @@ impl Limits {
     /// Longest a client may take to send a request head (`Duration::ZERO`: no limit), see [`Limits`].
     pub fn header_read_timeout(mut self, timeout: Duration) -> Self {
         self.header_read_timeout = timeout;
+        self
+    }
+
+    /// Close a connection whose writes make no progress for this long (`Duration::ZERO`, the default: never), see [`Limits`].
+    pub fn write_idle_timeout(mut self, idle: Duration) -> Self {
+        self.write_idle_timeout = idle;
         self
     }
 
@@ -488,5 +502,6 @@ mod tests {
         assert_eq!(Limits::unlimited().max_connections, 0);
         assert_eq!(d.header_read_timeout, Duration::from_secs(30));
         assert_eq!(Limits::unlimited().header_read_timeout, Duration::ZERO);
+        assert_eq!(d.write_idle_timeout, Duration::ZERO);
     }
 }

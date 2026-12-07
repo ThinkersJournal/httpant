@@ -50,6 +50,8 @@ impl ServerAdapter for AxumAdapter {
         c.connection_limit = Support::Yes;
         // The library gives HTTPAnt no way to set a head read timeout, so it keeps its own default (measured in `docs/LIMITS-BY-ADAPTER.md`); case 23 holds this.
         c.header_read_timeout = Support::No;
+        // `Limits::write_idle_timeout`: HTTPAnt wraps the connection's stream (`write_idle.rs`); `tests/write_idle.rs`.
+        c.write_idle_timeout = Support::Yes;
         c
     }
 

@@ -62,6 +62,8 @@ impl ServerAdapter for SalvoAdapter {
         c.connection_limit = Support::Yes;
         // `Limits::header_read_timeout` is set on the library's own head timer; conformance case 23.
         c.header_read_timeout = Support::Yes;
+        // `Limits::write_idle_timeout`: HTTPAnt wraps the connection's stream (`write_idle.rs`); `tests/write_idle.rs`.
+        c.write_idle_timeout = Support::Yes;
         c
     }
 
