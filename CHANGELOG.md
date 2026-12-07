@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.10] - 2026-12-06
+
+`SECURITY.md` now states that HTTPAnt sets no write timeout and no HTTP/2 frame-rate limit, and advises a proxy or limits in front of untrusted clients. Documentation only; no code changed. Verified by reading the rendered line against the `Slow readers` entry it replaces.
+
 ## [0.9.9] - 2026-12-06
 
 HTTPAnt now answers `400` to a request with more than one `Host` header line, on every adapter, before routing (RFC 9112 section 3.2). New `crates/httpant-conformance/tests/hardening_probes.rs` runs HTTP/1.1 framing shapes and HTTP/2 flood shapes on the adapters' default behaviour, each with a control; results in `docs/HARDENING-PROBES.md`. Verified: the duplicate-`Host` probe fails with the wrapper removed and passes with it.
