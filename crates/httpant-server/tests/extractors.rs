@@ -2,8 +2,8 @@
 //! `Path` and `Query` as handler arguments, on every adapter: the extractors are built below the adapters, so the answers must be the same
 //! everywhere, including the refusals.
 use httpant_client::Client;
-use httpant_server::Server;
-use httpant_server::core::{Path, Query};
+use httpant_server::core::{Form, Json, Path, Query, State};
+use httpant_server::{Limits, Server};
 use serde::Deserialize;
 
 const ADAPTERS: &[&str] = &[
@@ -66,6 +66,64 @@ async fn path_and_query_arguments_answer_the_same_on_every_adapter() {
     }
 }
 
+/// A body extractor behind a real connection on every adapter, with shared state and the server's own body limit below the extractor's.
+#[tokio::test]
+async fn json_form_and_state_arguments_answer_the_same_on_every_adapter() {
+    for id in ADAPTERS {
+        let server = Server::with_adapter(id)
+            .unwrap()
+            .limits(Limits::default().max_body_bytes(64))
+            .state(7u32)
+            .post(
+                "/json",
+                |State(n): State<u32>, Json(p): Json<Item>| async move { format!("{n}|{}", p.id) },
+            )
+            .post(
+                "/form",
+                |Form(p): Form<Item>| async move { p.id.to_string() },
+            )
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let base = format!("http://{}", server.addr());
+        let client = Client::new();
+        let post = |path: &'static str, content_type: &'static str, body: String| {
+            let (client, url) = (client.clone(), format!("{base}{path}"));
+            async move {
+                let res = client
+                    .post(url)
+                    .header("content-type", content_type)
+                    .body(body)
+                    .send()
+                    .await
+                    .unwrap();
+                (res.status().as_u16(), res.text().await.unwrap())
+            }
+        };
+        let json = "application/json";
+        let form = "application/x-www-form-urlencoded";
+        assert_eq!(
+            post("/json", json, r#"{"id":3}"#.into()).await,
+            (200, "7|3".to_owned()),
+            "{id}"
+        );
+        assert_eq!(
+            post("/form", form, "id=4".into()).await,
+            (200, "4".to_owned()),
+            "{id}"
+        );
+        assert_eq!(
+            post("/json", "text/plain", "{}".into()).await.0,
+            415,
+            "{id}"
+        );
+        assert_eq!(post("/json", json, "{".into()).await.0, 400, "{id}");
+        assert_eq!(post("/json", json, "{}".into()).await.0, 422, "{id}");
+        assert_eq!(post("/json", json, " ".repeat(65)).await.0, 413, "{id}");
+        server.shutdown().await.unwrap();
+    }
+}
+
 /// A route that is not `Send` (`Server::local_route`) takes the same extractors as one that is, and answers the same: the control is the same
 /// handler body on an ordinary route of the same server, and a failing extractor stops the handler before it runs.
 #[cfg(feature = "actix-web")]
@@ -101,6 +159,17 @@ async fn local_routes_take_path_and_query_and_refuse_like_ordinary_ones() {
             }
         })
         .local_route(Method::GET, "/local-none", || || async { "none" })
+        .local_route(Method::POST, "/local-json", || {
+            let seen = Rc::new(Cell::new(0u32));
+            move |Json(i): Json<Item>| {
+                let seen = Rc::clone(&seen);
+                async move {
+                    seen.set(i.id);
+                    tokio::task::yield_now().await;
+                    seen.get().to_string()
+                }
+            }
+        })
         .local_route(Method::GET, "/local-guarded/:id", move || {
             let flag = Arc::clone(&flag);
             move |Path(_i): Path<Item>| {
@@ -142,5 +211,13 @@ async fn local_routes_take_path_and_query_and_refuse_like_ordinary_ones() {
         "the local handler ran after its extractor failed"
     );
     assert_eq!(get("/local-guarded/5").await, (200, "ran".to_owned()));
+    let res = client
+        .post(format!("{base}/local-json"))
+        .header("content-type", "application/json")
+        .body(r#"{"id":8}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.text().await.unwrap(), "8");
     server.shutdown().await.unwrap();
 }

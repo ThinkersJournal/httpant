@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Extractors: typed access to the path captures and the query string, as handler arguments.
+//! Extractors: typed access to the path captures, the query string, the headers, shared state and the body, as handler arguments.
 //!
 //! ```
 //! # use httpant_core::{Path, Query, Router};
@@ -15,11 +15,12 @@
 //! ```
 //!
 //! A value that does not fit its type is answered `400` before the handler runs; the response says so in general terms and never repeats what the
-//! client sent. There are two typed extractors, [`PathParams`] and the trait to write your own, not a zoo: the request itself is still a handler
-//! argument.
+//! client sent. Besides [`Path`] and [`Query`] there are [`Headers`], [`State`], [`PathParams`], `HeaderMap` and the trait to write your own
+//! ([`FromRequest`]). The ones that read the body ([`FromBody`](crate::FromBody): [`Json`](crate::Json), [`Form`](crate::Form) and others) go
+//! last in the argument list, and there is at most one. The request itself is still a handler argument.
 use std::marker::PhantomData;
 
-use http::StatusCode;
+use http::{HeaderMap, StatusCode};
 use serde::de::DeserializeOwned;
 
 use crate::{IntoResponse, PathParams, Request, Response};
@@ -46,7 +47,20 @@ pub struct Path<T>(pub T);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Query<T>(pub T);
 
-fn plain(status: StatusCode, text: &'static str) -> Box<Response> {
+/// The request headers as a value of type `T`: a struct whose field names are header names in lower case (`#[serde(rename = "x-request-id")]`
+/// for a name with a hyphen), `Option` fields being the optional headers. Headers the type does not name are ignored.
+///
+/// A missing required header, a value that does not parse, or a repeated header the type names is answered `400`. So is a request with **any**
+/// header value that is not UTF-8: take the `HeaderMap` instead where such values must be accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Headers<T>(pub T);
+
+/// A value shared by every route, given once with `Router::state` (or `Server::state`) and cloned for each request that asks for it: put
+/// anything large behind an `Arc`. A handler that asks for a type nobody gave is answered `500`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State<T>(pub T);
+
+pub(crate) fn plain(status: StatusCode, text: &'static str) -> Box<Response> {
     let mut res = text.into_response();
     *res.status_mut() = status;
     Box::new(res)
@@ -112,8 +126,46 @@ impl<T: DeserializeOwned + Send + 'static> FromRequest for Query<T> {
     }
 }
 
+impl FromRequest for HeaderMap {
+    fn from_request(req: &Request) -> Result<Self, Box<Response>> {
+        Ok(req.headers().clone())
+    }
+}
+
+impl<T: DeserializeOwned + Send + 'static> FromRequest for Headers<T> {
+    fn from_request(req: &Request) -> Result<Self, Box<Response>> {
+        let bad = || {
+            plain(
+                StatusCode::BAD_REQUEST,
+                "bad request: a header is missing, repeated or of the wrong kind; check the request headers",
+            )
+        };
+        let mut pairs = Vec::with_capacity(req.headers().len());
+        for (name, value) in req.headers() {
+            let value = std::str::from_utf8(value.as_bytes()).map_err(|_| bad())?;
+            pairs.push((name.as_str(), value));
+        }
+        // Through the form encoding and back, as for `Path`.
+        let encoded = serde_urlencoded::to_string(&pairs).map_err(|_| bad())?;
+        serde_urlencoded::from_str::<T>(&encoded)
+            .map(Headers)
+            .map_err(|_| bad())
+    }
+}
+
+impl<T: Clone + Send + Sync + 'static> FromRequest for State<T> {
+    fn from_request(req: &Request) -> Result<Self, Box<Response>> {
+        req.extensions().get::<T>().cloned().map(State).ok_or_else(|| {
+            plain(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server error: the handler asks for state the server was not given; report this to the site's operator",
+            )
+        })
+    }
+}
+
 /// Whether the `%XX` escapes in `s` produce valid UTF-8 (a `%` not followed by two hex digits stays as it is, as the form decoder leaves it).
-fn decodes_to_utf8(s: &str) -> bool {
+pub(crate) fn decodes_to_utf8(s: &str) -> bool {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

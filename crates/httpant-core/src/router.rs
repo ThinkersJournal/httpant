@@ -149,6 +149,7 @@ fn decode_params(captures: Vec<(String, String)>) -> Result<PathParams, Refused>
 #[derive(Clone, Default)]
 pub struct Router {
     routes: Vec<Route>,
+    state: http::Extensions,
 }
 
 impl Router {
@@ -190,6 +191,13 @@ impl Router {
         self
     }
 
+    /// Give every route a value it can take as [`State<T>`](crate::State). One value per type: giving the same type again replaces it. It
+    /// does not matter whether this is called before or after the routes.
+    pub fn state<T: Clone + Send + Sync + 'static>(mut self, value: T) -> Self {
+        self.state.insert(value);
+        self
+    }
+
     /// `GET`.
     pub fn get<M>(self, path: &str, handler: impl Handler<M>) -> Self {
         self.route(Method::GET, path, handler)
@@ -218,8 +226,12 @@ impl Router {
     /// The whole router as the one Tower service adapters run.
     pub fn into_service(self) -> BoxService {
         let routes = Arc::new(self.routes);
-        BoxService::new(tower::service_fn(move |req: Request| {
+        let state = self.state;
+        BoxService::new(tower::service_fn(move |mut req: Request| {
             let routes = Arc::clone(&routes);
+            if !state.is_empty() {
+                req.extensions_mut().extend(state.clone());
+            }
             async move { Ok::<_, Infallible>(dispatch(&routes, req).await) }
         }))
     }

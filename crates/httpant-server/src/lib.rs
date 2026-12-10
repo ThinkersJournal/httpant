@@ -316,7 +316,7 @@ impl Server {
     }
 
     /// Add a route whose handler is not `Send`: `factory` runs once on every worker thread and returns an async function (see
-    /// [`LocalHandler`]: nothing, the [`Request`](httpant_core::Request) or up to four extractors such as `Path` and `Query`) whose future may hold `Rc`, `RefCell` and the like, and whose state is the worker's own. Only an adapter
+    /// [`LocalHandler`]: nothing, the [`Request`](httpant_core::Request) or up to four extractors such as `Path`, `Query` and `Json`) whose future may hold `Rc`, `RefCell` and the like, and whose state is the worker's own. Only an adapter
     /// that declares [`Capabilities::local_handlers`](httpant_core::Capabilities) (actix-web) runs it; any other makes `serve`/`bind` fail with
     /// [`Error::LocalHandlersNotSupported`], and it never runs the handler somewhere else. A local route is routed like any other (one `404`, one
     /// `405` with `Allow`) and is inside every limit, the shutdown grace, the ACME prefix, the [`Origin`] and the HTTPS redirect.
@@ -330,6 +330,12 @@ impl Server {
         H: LocalHandler<M>,
     {
         self.router = self.local.route(self.router, method, path, factory);
+        self
+    }
+
+    /// Give every route a value it can take as [`State<T>`](httpant_core::State), see [`Router::state`].
+    pub fn state<T: Clone + Send + Sync + 'static>(mut self, value: T) -> Self {
+        self.router = self.router.state(value);
         self
     }
 

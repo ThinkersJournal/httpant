@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use httpant_core::http::{Method, StatusCode};
-use httpant_core::{FromRequest, IntoResponse, Request, Response, Router};
+use httpant_core::{FromBody, FromRequest, IntoResponse, Request, Response, Router};
 use tokio::task::JoinHandle;
 
 /// The future of a local handler: not `Send`.
@@ -31,10 +31,12 @@ pub struct NoArgs;
 pub struct WithRequest;
 #[doc(hidden)]
 pub struct Extracted<T>(PhantomData<fn() -> T>);
+#[doc(hidden)]
+pub struct WithBody<T>(PhantomData<fn() -> T>);
 
 /// What [`LocalHandlers::route`] runs: the counterpart of [`Handler`](httpant_core::Handler) without `Send`. An async function (or closure) that
 /// takes nothing, the [`Request`], or from one to four extractors ([`Path`](httpant_core::Path), [`Query`](httpant_core::Query),
-/// [`PathParams`](httpant_core::PathParams) or your own [`FromRequest`]), built from the request before the handler runs; one that fails is
+/// [`PathParams`](httpant_core::PathParams) or your own [`FromRequest`]; the last may instead be a [`FromBody`]), built from the request before the handler runs; one that fails is
 /// answered instead and the handler does not run, exactly as for a handler that is `Send`. Its future need not be `Send`.
 pub trait LocalHandler<Marker>: 'static {
     /// Run the handler.
@@ -87,6 +89,40 @@ macro_rules! local_extractors {
         }
     };
 }
+
+macro_rules! local_body_extractors {
+    ($($t:ident),*) => {
+        #[allow(non_snake_case)]
+        impl<F, Fut, R, B, $($t),*> LocalHandler<WithBody<($($t,)* B,)>> for F
+        where
+            F: Fn($($t,)* B) -> Fut + Clone + 'static,
+            Fut: Future<Output = R> + 'static,
+            R: IntoResponse + 'static,
+            B: FromBody,
+            $($t: FromRequest),*
+        {
+            fn call(&self, req: Request) -> LocalFuture {
+                $(let $t = match $t::from_request(&req) {
+                    Ok(v) => v,
+                    Err(res) => return Box::pin(async move { *res }),
+                };)*
+                // The handler cannot be borrowed across the await, so the future takes a clone of it.
+                let handler = self.clone();
+                Box::pin(async move {
+                    match B::from_body(req).await {
+                        Ok(body) => handler($($t,)* body).await.into_response(),
+                        Err(res) => *res,
+                    }
+                })
+            }
+        }
+    };
+}
+
+local_body_extractors!();
+local_body_extractors!(T1);
+local_body_extractors!(T1, T2);
+local_body_extractors!(T1, T2, T3);
 
 local_extractors!(T1);
 local_extractors!(T1, T2);

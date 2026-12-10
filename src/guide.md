@@ -12,9 +12,10 @@ A path is made of literal segments, `:name` (one non-empty segment) and a final 
 are different paths. A known path with the wrong method answers `405` with `Allow`; an unknown path answers `404`.
 
 A handler is an async function or closure that takes nothing, the whole [`Request`](crate::Request), or one to four extractors
-([`Path`](crate::Path), [`Query`](crate::Query), [`PathParams`](crate::PathParams), or your own [`FromRequest`](crate::FromRequest)). A value that
-does not fit its type is answered `400` before the handler runs. Extractors do not read the body and cannot be mixed with `Request`: a handler that
-needs the body takes the `Request`. Shared state is whatever the closure captures.
+([`Path`](crate::Path), [`Query`](crate::Query), [`Headers`](crate::Headers), [`State`](crate::State), [`PathParams`](crate::PathParams),
+`HeaderMap`, or your own [`FromRequest`](crate::FromRequest)). A value that does not fit its type is answered `400` before the handler runs. The last
+argument may instead read the body: [`Json`](crate::Json), [`Form`](crate::Form), [`BodyText`](crate::BodyText), [`BodyBytes`](crate::BodyBytes) or
+the unread [`Body`](crate::Body). Extractors cannot be mixed with `Request`. Shared state is a `State` or whatever the closure captures.
 
 ```rust
 use std::sync::Arc;
@@ -75,34 +76,42 @@ async fn main() -> httpant::Result<()> {
 
 ## JSON, headers and status
 
-There is no JSON extractor: read the body with a limit and use `serde_json` (add it to your `Cargo.toml`). On the client,
+[`Json<T>`](crate::Json) reads a JSON body: `415` without a JSON `Content-Type`, `413` over the limit (2 MiB, or `Json<T, 65536>` for another),
+`400` for a body that is not JSON, `422` for JSON that does not fit `T`. [`Form<T>`](crate::Form) does the same for an HTML form.
+[`Headers<T>`](crate::Headers) reads named headers and [`State<T>`](crate::State) a value given to the server once. To write JSON, use
+`serde_json` (add it to your `Cargo.toml`) and set the content type. On the client,
 `header` adds a request header, and the response has `status()` and `headers()`; a status such as `404` is a response, not an `Err`.
 
 ```rust
 use httpant::http::{StatusCode, header::CONTENT_TYPE};
-use httpant::{Client, IntoResponse, Request, Response, Server};
+use httpant::{Client, Headers, IntoResponse, Json, Response, Server, State};
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(serde::Deserialize)]
 struct Greeting {
     name: String,
 }
 
-async fn greet(req: Request) -> Response {
-    let body = match req.into_body().bytes(64 * 1024).await {
-        Ok(body) => body,
-        Err(e) => return e.into_response(),
-    };
-    let Ok(greeting) = serde_json::from_slice::<Greeting>(&body) else {
-        return (StatusCode::BAD_REQUEST, "expected {\"name\": ...}").into_response();
-    };
-    let mut response = serde_json::json!({ "hello": greeting.name }).to_string().into_response();
+#[derive(serde::Deserialize)]
+struct Caller {
+    #[serde(rename = "x-caller")]
+    caller: Option<String>,
+}
+
+#[derive(Clone)]
+struct Word(&'static str);
+
+// The extractor that reads the body comes last.
+async fn greet(State(word): State<Word>, Headers(h): Headers<Caller>, Json(greeting): Json<Greeting>) -> Response {
+    let from = h.caller.unwrap_or_else(|| "nobody".to_owned());
+    let body = serde_json::json!({ word.0: greeting.name, "from": from });
+    let mut response = body.to_string().into_response();
     response.headers_mut().insert(CONTENT_TYPE, "application/json".parse().expect("a valid value"));
     response
 }
 
 #[tokio::main]
 async fn main() -> httpant::Result<()> {
-    let server = Server::new().post("/greet", greet).bind("127.0.0.1:0").await?;
+    let server = Server::new().state(Word("hello")).post("/greet", greet).bind("127.0.0.1:0").await?;
     let url = format!("http://{}/greet", server.addr());
     let client = Client::new();
 
@@ -114,10 +123,10 @@ async fn main() -> httpant::Result<()> {
         .await?;
     assert_eq!(reply.status(), StatusCode::OK);
     assert_eq!(reply.headers()[CONTENT_TYPE], "application/json");
-    assert_eq!(reply.text().await?, r#"{"hello":"ada"}"#);
+    assert_eq!(reply.text().await?, r#"{"from":"nobody","hello":"ada"}"#);
 
     let refused = client.post(&url).body("not json").send().await?;
-    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(refused.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
     server.shutdown().await
 }
 ```
@@ -334,4 +343,4 @@ async fn main() -> httpant::Result<()> {
 ## What is not offered
 
 HTTPAnt has no helpers for WebSockets or other protocol upgrades (a handler's `101` answers `500`), multipart forms, static files, cookies,
-sessions, authentication, compression, CORS or templates, and no JSON extractor (see [JSON, headers and status](#json-headers-and-status)).
+sessions, authentication, compression, CORS or templates, and no JSON response type (see [JSON, headers and status](#json-headers-and-status)).

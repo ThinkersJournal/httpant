@@ -8,6 +8,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod body;
+mod body_extract;
 mod capabilities;
 mod error;
 mod extract;
@@ -20,9 +21,10 @@ pub use bytes::Bytes;
 pub use http;
 
 pub use body::{Body, BodyLimitExceeded, BodyReadTimeout, BoxError};
+pub use body_extract::{BodyBytes, BodyText, Form, FromBody, Json};
 pub use capabilities::{Capabilities, ClientCapabilities, DEFAULT_BODY_LIMIT, Support};
 pub use error::{Error, Result};
-pub use extract::{FromRequest, Path, Query};
+pub use extract::{FromRequest, Headers, Path, Query, State};
 pub use handler::Handler;
 pub use layer::{LayerFn, apply_layers, layer_fn};
 pub use response::IntoResponse;

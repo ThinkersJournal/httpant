@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.12] - 2026-12-10
+
+A handler can now take, besides `Path`, `Query` and `PathParams`: `Headers<T>` (named headers as a struct), `HeaderMap`, `State<T>` (a value given once with
+`Server::state` / `Router::state`), and, as its last argument, one extractor that reads the body (the new `FromBody` trait): `Json<T>`, `Form<T>`
+(`Form<Vec<(String, String)>>` for field names not known in advance), `BodyText`, `BodyBytes` or `Body`. Body extractors stop at 2 MiB unless the type says
+otherwise (`Json<T, 65536>`); the server's own body limit applies too. `Json` answers `415` without a JSON `Content-Type`, `413` over the limit, `400` for a
+body that is not JSON and `422` for JSON that does not fit; `Form` the same for forms; `Headers` answers `400`; `State` nobody gave answers `500`. No
+refusal repeats what the client sent. Local (`!Send`) handlers take them too; one that reads the body must be `Clone`. `httpant-core` now depends on
+`serde_json`. The lock file moves `serde` to 1.0.230 (1.0.229 was yanked).
+
 ## [0.9.11] - 2026-12-07
 
 `Limits::write_idle_timeout` closes a connection whose writes make no progress for the given time. It is off by default. It is enforced on hyper, axum, poem and salvo, on actix-web over TLS only, and not on warp (`Capabilities::write_idle_timeout`); it does not see HTTP/2 flow control. Without it, as measured on all six adapters (0.9.10, Windows loopback, debug build, one run), a client that asked for a streamed body and never read it was still connected after 32 s, with the server holding the body after pulling about 1 MiB or less. The `warp` adapter now declares `connection_limit` and `header_read_timeout` as `No` without the `http2` feature too (they read `Unknown` there). The hardening probes also run the HTTP/2 flood shapes through the TLS listeners (`docs/HARDENING-PROBES.md`).
