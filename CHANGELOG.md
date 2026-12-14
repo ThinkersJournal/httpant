@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.14] - 2026-12-13
+
+A handler can now return `Json(value)` for any `serde::Serialize` value: `200` with `application/json`, or `(status, Json(value))` for another status. A value that cannot be written as JSON answers `500`, and a status or headers given around it are not applied to that `500`. Additive. Tested in core and, for `201`, on every adapter. The README and guide, which said there was no JSON response type, use it.
+
 ## [0.9.13] - 2026-12-13
 
 Dependencies taken to their newest releases (`Cargo.lock` refresh, including hyper 1.13, actix-web 4.23, salvo_core 1.3 and rustls 0.23.49; `rlimit` requirement 0.11 to 0.12). No API change. Fixed: on the `actix-web` adapter (cleartext), a shutdown grace period over 30 s was cut to actix's own 30 s, and with `actix-server` 2.10.1 a request still running at the default 30 s got a closed connection instead of `503` (seen on Linux). One internal record moved out of the public tree.
