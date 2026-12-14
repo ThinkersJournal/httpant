@@ -26,6 +26,7 @@ This describes a server and a client left at their defaults.
 | error detail reaching the client | `httpant::Error` and extractor refusals answer in fixed words | all |
 | a handler panic | `500` (not with `panic = "abort"`, which ends the process) | all |
 | shutdown held by a stuck request | ended with `503` after 30 s | all |
+| traffic recorded now and decrypted later by a quantum computer | the key exchange prefers `X25519MLKEM768` (aws-lc-rs); a peer without it gets a classical one, and a provider you install replaces the list | `tls` and `https` |
 | old TLS, or a silent handshake | TLS 1.2 and 1.3 only; 10 s handshake limit; no certificate means a refused handshake; TLS asked of an adapter that cannot do it is an error at start | all that terminate TLS (**not warp**) |
 
 The connection and head limits are detailed, with how they were measured, in [docs/LIMITS-BY-ADAPTER.md](docs/LIMITS-BY-ADAPTER.md).

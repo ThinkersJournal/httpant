@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use crate::tls_audit::{self, RefusalReason, Served, TlsAudit, TlsEvent};
 use httpant_core::{BoxFuture, Error, Result};
-use rustls::crypto::ring as provider;
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
@@ -24,6 +24,14 @@ use tokio_rustls::server::TlsStream;
 /// without believing any header.
 #[derive(Clone, Copy, Debug)]
 pub struct TlsConnection;
+
+/// The crypto provider TLS uses: the one the application installed as rustls's process default (`CryptoProvider::install_default`), if it
+/// installed one, else aws-lc-rs, which prefers a post-quantum key exchange.
+fn provider() -> Arc<CryptoProvider> {
+    CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+}
 
 /// Default time a client has to finish the handshake (a client that connects and says nothing must not hold the connection).
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -53,7 +61,7 @@ impl ServerCert {
         chain: Vec<CertificateDer<'static>>,
         key: PrivateKeyDer<'static>,
     ) -> Result<Self> {
-        let signing = provider::sign::any_supported_type(&key).map_err(|_| {
+        let signing = provider().key_provider.load_private_key(key).map_err(|_| {
             Error::Tls("private key is not a supported type (RSA, ECDSA or Ed25519)".into())
         })?;
         // Not `CertifiedKey::keys_match`: it parses the certificate as a validator would and refuses one with a critical extension it does not
@@ -311,9 +319,8 @@ impl TlsAcceptor {
 /// The ALPN protocol of a TLS-ALPN-01 validation connection (RFC 8737).
 const ACME_TLS_ALPN: &[u8] = b"acme-tls/1";
 
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn config_for(cert: &ServerCert, alpn: &[Vec<u8>]) -> io::Result<ServerConfig> {
-    let mut config = ServerConfig::builder_with_provider(Arc::new(provider::default_provider()))
+    let mut config = ServerConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&version::TLS13, &version::TLS12])
         .map_err(io::Error::other)?
         .with_no_client_auth()
@@ -350,7 +357,6 @@ pub struct ServedCert {
 /// Connect to `addr`, handshake with SNI `server_name`, read what the listener presents, and hang up. No request is sent. **The
 /// certificate is not validated** (that is the point: this reports what is served, including an expired or self-signed certificate), so the
 /// result must never be used to decide whether to trust a peer. The handshake is bounded by `timeout`.
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 pub async fn read_back(
     addr: std::net::SocketAddr,
     server_name: &str,
@@ -358,7 +364,7 @@ pub async fn read_back(
 ) -> io::Result<ServedCert> {
     let name = rustls::pki_types::ServerName::try_from(server_name.to_owned())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a valid server name"))?;
-    let provider = Arc::new(provider::default_provider());
+    let provider = provider();
     let mut config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&version::TLS13, &version::TLS12])
         .map_err(io::Error::other)?
@@ -404,7 +410,7 @@ pub async fn read_back(
 
 /// Accepts every certificate: only [`read_back`] uses it, to look at what is served.
 #[derive(Debug)]
-struct AcceptAnything(Arc<rustls::crypto::CryptoProvider>);
+struct AcceptAnything(Arc<CryptoProvider>);
 
 impl rustls::client::danger::ServerCertVerifier for AcceptAnything {
     fn verify_server_cert(

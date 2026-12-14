@@ -36,14 +36,13 @@ macro_rules! ensure {
     };
 }
 
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn offering_h2_and_http1(root_der: &[u8]) -> Result<TlsConnector, String> {
     let mut roots = RootCertStore::empty();
     roots
         .add(CertificateDer::from(root_der.to_vec()))
         .map_err(|e| format!("test root: {e}"))?;
     let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| format!("test client: {e}"))?

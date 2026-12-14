@@ -705,7 +705,6 @@ mod tls_h2 {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    #[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
     async fn http2_flood_probes_over_tls_on_every_adapter() {
         let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let cert = ServerCert::from_pem(
@@ -718,7 +717,7 @@ mod tls_h2 {
             .add(CertificateDer::from(made.cert.der().to_vec()))
             .unwrap();
         let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .unwrap()

@@ -48,13 +48,12 @@ fn make_cert(name: &str) -> Made {
     }
 }
 
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn connector(trusted: &[&[u8]], tls12_only: bool) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     for der in trusted {
         roots.add(CertificateDer::from(der.to_vec())).unwrap();
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let versions: &[&rustls::SupportedProtocolVersion] = if tls12_only {
         &[&rustls::version::TLS12]
     } else {
@@ -646,7 +645,6 @@ impl CertSource for AcmeSource {
 }
 
 /// A client that offers exactly `alpn` and trusts `roots`; the leaf and the negotiated protocol it saw, then whatever the server sends.
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn handshake_with_alpn(
     server: &RunningServer,
     roots: &[&[u8]],
@@ -657,7 +655,7 @@ async fn handshake_with_alpn(
         store.add(CertificateDer::from(der.to_vec())).unwrap();
     }
     let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()

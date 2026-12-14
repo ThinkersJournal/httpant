@@ -160,6 +160,10 @@ so the same program behaves the same on each. What each one does, as measured an
 - **A client half** with the same shape: `Client::new().get(url).send().await?`. `Client::builder()` sets the connect, request and read timeouts
   (all finite by default); `.bearer(token)` keeps the token out of `Debug` and out of every error, as does the query string of a URL.
 
+**Building `tls` or `https`** compiles AWS-LC, a C library (rustls with the `aws-lc-rs` provider), so the build needs a C compiler; NASM is not
+needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. To use another rustls provider, install it as the process default
+(`CryptoProvider::install_default`) before you build a server or a client; HTTPAnt uses that one instead. The default build needs none of this.
+
 ## What it does not do (yet)
 
 - It is not a web framework: no ORM, auth, sessions or templating.

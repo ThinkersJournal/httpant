@@ -56,7 +56,6 @@ impl CertSource for Source {
     }
 }
 
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn tls_pair() -> (TlsAcceptor, Arc<rustls::ClientConfig>) {
     let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cert = ServerCert::from_pem(
@@ -69,7 +68,7 @@ fn tls_pair() -> (TlsAcceptor, Arc<rustls::ClientConfig>) {
         .add(CertificateDer::from(made.cert.der().to_vec()))
         .unwrap();
     let client = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()
