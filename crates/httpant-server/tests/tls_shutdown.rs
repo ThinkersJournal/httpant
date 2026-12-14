@@ -69,6 +69,7 @@ async fn read_response(tls: &mut TlsStream<TcpStream>) -> (u16, String) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn shutdown_over_tls_finishes_the_request_in_flight_and_closes_idle_connections() {
     let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cert = ServerCert::from_pem(

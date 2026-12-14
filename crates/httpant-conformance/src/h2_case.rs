@@ -36,6 +36,7 @@ macro_rules! ensure {
     };
 }
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn offering_h2_and_http1(root_der: &[u8]) -> Result<TlsConnector, String> {
     let mut roots = RootCertStore::empty();
     roots

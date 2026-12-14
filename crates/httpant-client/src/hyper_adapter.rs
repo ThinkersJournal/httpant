@@ -355,6 +355,7 @@ mod tls {
 
     /// TLS 1.2 and 1.3, the ring provider (as the server), the bundled Mozilla roots plus any PEM roots the caller added. A PEM that holds no
     /// certificate is an error: the client never ends up trusting less than was asked, nor more.
+    #[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
     pub(super) fn client_config(
         store: super::RootStore,
         extra_roots_pem: &[Vec<u8>],

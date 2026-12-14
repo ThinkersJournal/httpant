@@ -58,6 +58,7 @@ async fn handshake(addr: std::net::SocketAddr, c: &TlsConnector, name: &str) -> 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn a_slow_certificate_source_does_not_hold_up_another_clients_handshake() {
     let made =
         rcgen::generate_simple_self_signed(vec!["localhost".into(), "slow.test".into()]).unwrap();

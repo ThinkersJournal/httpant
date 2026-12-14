@@ -311,6 +311,7 @@ impl TlsAcceptor {
 /// The ALPN protocol of a TLS-ALPN-01 validation connection (RFC 8737).
 const ACME_TLS_ALPN: &[u8] = b"acme-tls/1";
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn config_for(cert: &ServerCert, alpn: &[Vec<u8>]) -> io::Result<ServerConfig> {
     let mut config = ServerConfig::builder_with_provider(Arc::new(provider::default_provider()))
         .with_protocol_versions(&[&version::TLS13, &version::TLS12])
@@ -349,6 +350,7 @@ pub struct ServedCert {
 /// Connect to `addr`, handshake with SNI `server_name`, read what the listener presents, and hang up. No request is sent. **The
 /// certificate is not validated** (that is the point: this reports what is served, including an expired or self-signed certificate), so the
 /// result must never be used to decide whether to trust a peer. The handshake is bounded by `timeout`.
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 pub async fn read_back(
     addr: std::net::SocketAddr,
     server_name: &str,

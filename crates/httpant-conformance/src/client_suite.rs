@@ -420,6 +420,7 @@ impl ServerCertVerifier for LenientVerifier {
     }
 }
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn lenient_tls_config(
     mutant: ClientMutant,
     root_pem: &[u8],
@@ -854,6 +855,7 @@ struct TlsPeer {
     requests: Arc<std::sync::atomic::AtomicUsize>,
 }
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn tls_peer(name: &str) -> Result<TlsPeer, String> {
     let made = rcgen::generate_simple_self_signed(vec![name.to_owned()])
         .map_err(|e| format!("test certificate: {e}"))?;

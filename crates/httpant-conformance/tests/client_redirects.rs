@@ -351,6 +351,7 @@ async fn a_request_can_choose_its_own_cap() {
 }
 
 /// A TLS server (tokio-rustls) with a self-signed certificate for 127.0.0.1 that answers every request with a redirect to `to`.
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn tls_redirector(to: String) -> (SocketAddr, String) {
     use rustls::pki_types::PrivateKeyDer;
     let made = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();

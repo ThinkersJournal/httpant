@@ -48,6 +48,7 @@ fn make_cert(name: &str) -> Made {
     }
 }
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn connector(trusted: &[&[u8]], tls12_only: bool) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     for der in trusted {
@@ -645,6 +646,7 @@ impl CertSource for AcmeSource {
 }
 
 /// A client that offers exactly `alpn` and trusts `roots`; the leaf and the negotiated protocol it saw, then whatever the server sends.
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn handshake_with_alpn(
     server: &RunningServer,
     roots: &[&[u8]],
