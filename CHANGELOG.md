@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-14
+
+rustls deprecated its `ring` provider, which has no post-quantum algorithms. The `tls` and `https` features now use `aws-lc-rs`, and the key exchange prefers `X25519MLKEM768`. **What breaks:** building either feature now compiles AWS-LC, a C library, so it needs a C compiler (NASM is not needed on Windows). A rustls `CryptoProvider` that the application installs as the process default is used instead of aws-lc-rs, including one installed for another library. The default build is unchanged. Tested: the negotiated group on server and client, with and without an installed provider; CI builds Windows with the prebuilt NASM objects, Linux, static musl (new job) and the minimum Rust version.
+
 ## [0.9.14] - 2026-12-13
 
 A handler can now return `Json(value)` for any `serde::Serialize` value: `200` with `application/json`, or `(status, Json(value))` for another status. A value that cannot be written as JSON answers `500`, and a status or headers given around it are not applied to that `500`. Additive. Tested in core and, for `201`, on every adapter. The README and guide, which said there was no JSON response type, use it.

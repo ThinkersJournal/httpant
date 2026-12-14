@@ -16,6 +16,9 @@ jobs:
   build-test:
     name: Build, test, clippy, fmt, doc
     runs-on: ${{ matrix.os }}
+    env:
+      # TLS builds AWS-LC. On Windows this takes its prebuilt assembly objects even where NASM is installed, so that a build without NASM is what is tested.
+      AWS_LC_SYS_PREBUILT_NASM: 1
     strategy:
       fail-fast: false
       matrix:
@@ -97,8 +100,30 @@ jobs:
       - name: cargo check on the minimum version
         run: cargo check --locked -p httpant -p httpant-core -p httpant-server -p httpant-client --all-targets
 
-      - name: cargo check on the minimum version, https on
-        run: cargo check --locked -p httpant -p httpant-client --features httpant/https,httpant-client/https --all-targets
+      - name: cargo check on the minimum version, tls and https on
+        run: cargo check --locked -p httpant -p httpant-client --features httpant/tls,httpant/https,httpant-client/https --all-targets
+
+  # `tls` and `https` compile AWS-LC, a C library, so a static musl build is its own thing to prove.
+  musl:
+    name: Linux musl (tls, https, http2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+
+      - name: Install the musl C compiler
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+
+      - name: cargo test, static musl
+        run: >-
+          cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl
+          -p httpant -p httpant-core -p httpant-server -p httpant-client -p httpant-conformance
+          --features httpant/tls,httpant/https,httpant/http2
 
   # The public API against the newest published version. Not a required check: a PR that means to break the API shows red here, and says so
   # in its changelog fragment (`kind: **BREAKING**`).

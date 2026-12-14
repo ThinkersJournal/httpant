@@ -58,7 +58,6 @@ async fn handshake(addr: std::net::SocketAddr, c: &TlsConnector, name: &str) -> 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn a_slow_certificate_source_does_not_hold_up_another_clients_handshake() {
     let made =
         rcgen::generate_simple_self_signed(vec!["localhost".into(), "slow.test".into()]).unwrap();
@@ -73,7 +72,7 @@ async fn a_slow_certificate_source_does_not_hold_up_another_clients_handshake() 
         .unwrap();
     let connector = TlsConnector::from(Arc::new(
         rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .unwrap()

@@ -420,12 +420,11 @@ impl ServerCertVerifier for LenientVerifier {
     }
 }
 
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn lenient_tls_config(
     mutant: ClientMutant,
     root_pem: &[u8],
 ) -> Result<rustls::ClientConfig, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut roots = rustls::RootCertStore::empty();
     for cert in CertificateDer::pem_slice_iter(root_pem) {
         roots
@@ -855,14 +854,13 @@ struct TlsPeer {
     requests: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 async fn tls_peer(name: &str) -> Result<TlsPeer, String> {
     let made = rcgen::generate_simple_self_signed(vec![name.to_owned()])
         .map_err(|e| format!("test certificate: {e}"))?;
     let key = PrivateKeyDer::try_from(made.signing_key.serialize_der())
         .map_err(|e| format!("test key: {e}"))?;
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| format!("test server: {e}"))?
