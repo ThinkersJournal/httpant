@@ -45,6 +45,7 @@ fn made() -> Made {
     }
 }
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn connector(der: &[u8], alpn: &[&[u8]]) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from(der.to_vec())).unwrap();

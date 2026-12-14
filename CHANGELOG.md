@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.13] - 2026-12-13
+
+Dependencies taken to their newest releases (`Cargo.lock` refresh, including hyper 1.13, actix-web 4.23, salvo_core 1.3 and rustls 0.23.49; `rlimit` requirement 0.11 to 0.12). No API change. Fixed: on the `actix-web` adapter (cleartext), a shutdown grace period over 30 s was cut to actix's own 30 s, and with `actix-server` 2.10.1 a request still running at the default 30 s got a closed connection instead of `503` (seen on Linux). One internal record moved out of the public tree.
+
 ## [0.9.12] - 2026-12-10
 
 A handler can now take, besides `Path`, `Query` and `PathParams`: `Headers<T>` (named headers as a struct), `HeaderMap`, `State<T>` (a value given once with

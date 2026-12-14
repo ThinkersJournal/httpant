@@ -93,6 +93,13 @@ impl ServerAdapter for ActixAdapter {
             }
             let addr = opts.listener.local_addr()?;
             let listener = opts.listener;
+            // actix has its own shutdown timeout (30 s by default), after which it drops connections unanswered. It must never fire first:
+            // HTTPAnt ends what is left at the end of its grace period (`503`), and `RunningServer::shutdown` gives that `FORCE_WAIT`.
+            let actix_shutdown_secs = grace.period().map_or(u64::MAX, |p| {
+                p.saturating_add(crate::FORCE_WAIT)
+                    .as_secs()
+                    .saturating_add(1)
+            });
             let (handle_tx, handle_rx) = oneshot::channel::<std::io::Result<ServerHandle>>();
             let (done_tx, done_rx) = oneshot::channel::<()>();
             std::thread::Builder::new()
@@ -124,6 +131,7 @@ impl ServerAdapter for ActixAdapter {
                         // do; what HTTPAnt itself drains first is `Limits::max_drain_bytes`. (The TLS listener in `actix_tls.rs` builds
                         // its `HttpService` without this timeout, so it never lingered.)
                         .client_disconnect_timeout(std::time::Duration::ZERO)
+                        .shutdown_timeout(actix_shutdown_secs)
                         .disable_signals()
                         .listen(listener)
                         .map(HttpServer::run);

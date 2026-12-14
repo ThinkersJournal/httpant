@@ -33,6 +33,7 @@ macro_rules! ensure {
     };
 }
 
+#[allow(deprecated)] // rustls deprecates `ring` (no post-quantum); switching providers is ROADMAP row 43
 fn connector(
     root_der: &[u8],
     versions: &[&'static rustls::SupportedProtocolVersion],
