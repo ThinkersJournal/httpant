@@ -11,6 +11,11 @@ pub trait IntoResponse {
     fn into_response(self) -> Response;
 }
 
+/// Put on the `500` that stands for a value that could not be written out, so that a status or headers given around the value are not applied to
+/// it: `(StatusCode::CREATED, Json(v))` must not answer `201` when `v` was never sent.
+#[derive(Clone)]
+pub(crate) struct ConversionFailed;
+
 fn with_type(body: Body, content_type: &'static str) -> Response {
     let mut res = Response::new(body);
     res.headers_mut()
@@ -73,7 +78,9 @@ impl IntoResponse for Vec<u8> {
 impl<T: IntoResponse> IntoResponse for (StatusCode, T) {
     fn into_response(self) -> Response {
         let mut res = self.1.into_response();
-        *res.status_mut() = self.0;
+        if res.extensions().get::<ConversionFailed>().is_none() {
+            *res.status_mut() = self.0;
+        }
         res
     }
 }
@@ -84,7 +91,9 @@ impl<T: IntoResponse> IntoResponse for (StatusCode, HeaderMap, T) {
     fn into_response(self) -> Response {
         let (status, headers, body) = self;
         let mut res = (status, body).into_response();
-        res.headers_mut().extend(headers);
+        if res.extensions().get::<ConversionFailed>().is_none() {
+            res.headers_mut().extend(headers);
+        }
         res
     }
 }

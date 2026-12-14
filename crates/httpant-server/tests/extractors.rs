@@ -2,6 +2,7 @@
 //! `Path` and `Query` as handler arguments, on every adapter: the extractors are built below the adapters, so the answers must be the same
 //! everywhere, including the refusals.
 use httpant_client::Client;
+use httpant_server::core::http::StatusCode;
 use httpant_server::core::{Form, Json, Path, Query, State};
 use httpant_server::{Limits, Server};
 use serde::Deserialize;
@@ -82,11 +83,16 @@ async fn json_form_and_state_arguments_answer_the_same_on_every_adapter() {
                 "/form",
                 |Form(p): Form<Item>| async move { p.id.to_string() },
             )
+            .post("/reply", || async { (StatusCode::CREATED, Json(["a"])) })
             .bind("127.0.0.1:0")
             .await
             .unwrap();
         let base = format!("http://{}", server.addr());
         let client = Client::new();
+        let reply = client.post(format!("{base}/reply")).send().await.unwrap();
+        assert_eq!(reply.status(), 201, "{id}");
+        assert_eq!(reply.headers()["content-type"], "application/json", "{id}");
+        assert_eq!(reply.text().await.unwrap(), r#"["a"]"#, "{id}");
         let post = |path: &'static str, content_type: &'static str, body: String| {
             let (client, url) = (client.clone(), format!("{base}{path}"));
             async move {

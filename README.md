@@ -69,12 +69,12 @@ A server program that should stay up waits for something before it calls `shutdo
 A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`, `(StatusCode, headers, T)` or a `Result<T, E>`
 of these. `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
 `httpant::http`, on both halves. A handler reads a JSON or form body by taking `Json<T>` or `Form<T>` as its last argument, and shared state by
-taking `State<T>` (given once with `Server::state`; a closure's captures work too). There is no JSON response type: write the string with
-`serde_json` (`cargo add serde_json`) and set the content type.
+taking `State<T>` (given once with `Server::state`; a closure's captures work too). Returning `Json(value)` writes any `serde::Serialize`
+value as `application/json` (the example builds its value with `cargo add serde_json`).
 
 ```rust
-use httpant::http::{HeaderValue, StatusCode, header::CONTENT_TYPE};
-use httpant::{Client, Request, Server};
+use httpant::http::{StatusCode, header::CONTENT_TYPE};
+use httpant::{Client, Json, Request, Server};
 use std::sync::{Arc, Mutex};
 #[tokio::main]
 async fn main() -> httpant::Result<()> {
@@ -88,9 +88,9 @@ async fn main() -> httpant::Result<()> {
                 let json = {
                     let mut names = names.lock().expect("not poisoned");
                     names.push(name);
-                    serde_json::json!({ "count": names.len() }).to_string()
+                    serde_json::json!({ "count": names.len() })
                 };
-                (StatusCode::CREATED, [(CONTENT_TYPE, HeaderValue::from_static("application/json"))], json)
+                (StatusCode::CREATED, Json(json))
             }
         })
         .bind("127.0.0.1:0")

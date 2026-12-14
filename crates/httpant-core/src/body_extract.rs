@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Extractors that read the request body: the last argument of a handler, at most one.
+//! Extractors that read the request body: the last argument of a handler, at most one. [`Json`] is also a response.
 //!
 //! ```
 //! # use httpant_core::{Form, Json, Router};
@@ -20,10 +20,12 @@
 //! what the client sent.
 use bytes::Bytes;
 use http::StatusCode;
-use http::header::CONTENT_TYPE;
+use http::header::{CONTENT_TYPE, HeaderValue};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::extract::{decodes_to_utf8, plain};
+use crate::response::ConversionFailed;
 use crate::{Body, BoxFuture, DEFAULT_BODY_LIMIT, IntoResponse, Request, Response};
 
 /// Something a handler can take as its **last** argument, built by consuming the request, body included. On failure the `Err` is the response
@@ -41,7 +43,13 @@ pub struct BodyBytes<const LIMIT: usize = DEFAULT_BODY_LIMIT>(pub Bytes);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BodyText<const LIMIT: usize = DEFAULT_BODY_LIMIT>(pub String);
 
-/// A JSON body as a value of type `T`.
+/// A JSON body as a value of type `T`: an argument that reads the request, or a return value that writes the response.
+///
+/// Returned from a handler, `Json(value)` answers `200` with `value` as `application/json`; `(status, Json(value))` sets another status. A
+/// value that cannot be written as JSON (a map whose keys are not strings, a `Serialize` that fails) answers `500`, without the status or
+/// headers given around it and without saying why.
+///
+/// As an argument:
 ///
 /// `415` unless the `Content-Type` is `application/json` (or `application/...+json`), `413` over `LIMIT`, `400` for a body that is not JSON,
 /// `422` for JSON that does not fit `T`.
@@ -128,6 +136,25 @@ impl<T: DeserializeOwned + Send + 'static, const LIMIT: usize> FromBody for Json
                 )
             })
         })
+    }
+}
+
+// Only for the default `LIMIT`, which means nothing here: with one impl, `Json(value)` needs no type annotation.
+impl<T: Serialize> IntoResponse for Json<T> {
+    fn into_response(self) -> Response {
+        match serde_json::to_vec(&self.0) {
+            Ok(bytes) => {
+                let mut res = Response::new(Body::from(bytes));
+                res.headers_mut()
+                    .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                res
+            }
+            Err(_) => {
+                let mut res = *plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error");
+                res.extensions_mut().insert(ConversionFailed);
+                res
+            }
+        }
     }
 }
 
@@ -321,6 +348,55 @@ mod tests {
         assert_eq!(send(&r, "/form", &[FORM], b"name=%FF").await.0, 400);
         assert_eq!(send(&r, "/form", &[FORM], b"name=\xff").await.0, 400);
         assert_eq!(send(&r, "/form", &[FORM], b"other=1").await.0, 422);
+    }
+
+    #[tokio::test]
+    async fn json_is_a_response_and_a_failed_one_keeps_nothing_given_around_it() {
+        use std::collections::BTreeMap;
+
+        use http::StatusCode;
+        use http::header::{CONTENT_TYPE, HeaderValue, LOCATION};
+
+        // No annotation anywhere: returning `Json(value)` has to infer.
+        let r = Router::new()
+            .post("/ok", || async { Json(vec![1, 2]) })
+            .post("/created", || async {
+                let at = [(LOCATION, HeaderValue::from_static("/n"))];
+                (StatusCode::CREATED, at, Json("made"))
+            })
+            .post("/bad", || async {
+                let at = [(LOCATION, HeaderValue::from_static("/n"))];
+                // A map with keys that are not strings cannot be written as JSON.
+                (StatusCode::CREATED, at, Json(BTreeMap::from([((1, 2), 3)])))
+            })
+            .post("/bad-status-only", || async {
+                (StatusCode::CREATED, Json(BTreeMap::from([((1, 2), 3)])))
+            });
+        for (uri, status, content_type, location, body) in [
+            ("/ok", 200, "application/json", false, "[1,2]"),
+            ("/created", 201, "application/json", true, r#""made""#),
+            (
+                "/bad",
+                500,
+                "text/plain; charset=utf-8",
+                false,
+                "Internal Server Error",
+            ),
+            (
+                "/bad-status-only",
+                500,
+                "text/plain; charset=utf-8",
+                false,
+                "Internal Server Error",
+            ),
+        ] {
+            let req = http::Request::post(uri).body(Body::empty()).unwrap();
+            let res = r.clone().into_service().oneshot(req).await.unwrap();
+            assert_eq!(res.status().as_u16(), status, "{uri}");
+            assert_eq!(res.headers()[CONTENT_TYPE], content_type, "{uri}");
+            assert_eq!(res.headers().contains_key(LOCATION), location, "{uri}");
+            assert_eq!(res.into_body().text(64).await.unwrap(), body, "{uri}");
+        }
     }
 
     #[tokio::test]

@@ -78,13 +78,13 @@ async fn main() -> httpant::Result<()> {
 
 [`Json<T>`](crate::Json) reads a JSON body: `415` without a JSON `Content-Type`, `413` over the limit (2 MiB, or `Json<T, 65536>` for another),
 `400` for a body that is not JSON, `422` for JSON that does not fit `T`. [`Form<T>`](crate::Form) does the same for an HTML form.
-[`Headers<T>`](crate::Headers) reads named headers and [`State<T>`](crate::State) a value given to the server once. To write JSON, use
-`serde_json` (add it to your `Cargo.toml`) and set the content type. On the client,
+[`Headers<T>`](crate::Headers) reads named headers and [`State<T>`](crate::State) a value given to the server once. To write JSON, return
+`Json(value)` for any `serde::Serialize` value (`(status, Json(value))` for a status other than `200`). On the client,
 `header` adds a request header, and the response has `status()` and `headers()`; a status such as `404` is a response, not an `Err`.
 
 ```rust
 use httpant::http::{StatusCode, header::CONTENT_TYPE};
-use httpant::{Client, Headers, IntoResponse, Json, Response, Server, State};
+use httpant::{Client, Headers, Json, Server, State};
 
 #[derive(serde::Deserialize)]
 struct Greeting {
@@ -101,12 +101,9 @@ struct Caller {
 struct Word(&'static str);
 
 // The extractor that reads the body comes last.
-async fn greet(State(word): State<Word>, Headers(h): Headers<Caller>, Json(greeting): Json<Greeting>) -> Response {
+async fn greet(State(word): State<Word>, Headers(h): Headers<Caller>, Json(greeting): Json<Greeting>) -> Json<serde_json::Value> {
     let from = h.caller.unwrap_or_else(|| "nobody".to_owned());
-    let body = serde_json::json!({ word.0: greeting.name, "from": from });
-    let mut response = body.to_string().into_response();
-    response.headers_mut().insert(CONTENT_TYPE, "application/json".parse().expect("a valid value"));
-    response
+    Json(serde_json::json!({ word.0: greeting.name, "from": from }))
 }
 
 #[tokio::main]
@@ -343,4 +340,4 @@ async fn main() -> httpant::Result<()> {
 ## What is not offered
 
 HTTPAnt has no helpers for WebSockets or other protocol upgrades (a handler's `101` answers `500`), multipart forms, static files, cookies,
-sessions, authentication, compression, CORS or templates, and no JSON response type (see [JSON, headers and status](#json-headers-and-status)).
+sessions, authentication, compression, CORS or templates.
