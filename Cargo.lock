@@ -879,7 +879,7 @@ dependencies = [
 
 [[package]]
 name = "httpant"
-version = "0.9.14"
+version = "0.10.0"
 dependencies = [
  "httpant-client",
  "httpant-core",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-bench"
-version = "0.9.14"
+version = "0.10.0"
 dependencies = [
  "actix-web",
  "axum",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-client"
-version = "0.9.14"
+version = "0.10.0"
 dependencies = [
  "bytes",
  "http-body",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-conformance"
-version = "0.9.14"
+version = "0.10.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-core"
-version = "0.9.14"
+version = "0.10.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -967,7 +967,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-server"
-version = "0.9.14"
+version = "0.10.0"
 dependencies = [
  "actix-http",
  "actix-service",

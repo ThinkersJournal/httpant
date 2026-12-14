@@ -1,3 +1,0 @@
-kind: **BREAKING**: `tls` and `https` use aws-lc-rs instead of `ring`
----
-rustls deprecated its `ring` provider, which has no post-quantum algorithms. The `tls` and `https` features now use `aws-lc-rs`, and the key exchange prefers `X25519MLKEM768`. **What breaks:** building either feature now compiles AWS-LC, a C library, so it needs a C compiler (NASM is not needed on Windows). A rustls `CryptoProvider` that the application installs as the process default is used instead of aws-lc-rs, including one installed for another library. The default build is unchanged. Tested: the negotiated group on server and client, with and without an installed provider; CI builds Windows with the prebuilt NASM objects, Linux, static musl (new job) and the minimum Rust version.
