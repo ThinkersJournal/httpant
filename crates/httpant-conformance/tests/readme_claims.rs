@@ -426,3 +426,43 @@ async fn shutdown_waits_the_default_thirty_seconds_then_ends_a_stuck_request_on_
         );
     }
 }
+
+/// A grace period longer than 30 s (actix-server's own default) is the one that counts: a request that finishes after 32 s of shutdown, under
+/// a 40 s grace, is answered `200` on every adapter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_grace_period_over_thirty_seconds_is_honoured_on_every_adapter() {
+    let mut runs = Vec::new();
+    for id in IDS {
+        runs.push(tokio::spawn(async move {
+            let server = Server::with_adapter(id)
+                .unwrap()
+                .shutdown_grace(Duration::from_secs(40))
+                .get("/slow", || async {
+                    tokio::time::sleep(Duration::from_secs(33)).await;
+                    "done"
+                })
+                .bind("127.0.0.1:0")
+                .await
+                .unwrap();
+            let url = format!("http://{}/slow", server.addr());
+            let client = tokio::spawn(async move {
+                Client::builder()
+                    .timeout(Duration::from_secs(120))
+                    .build()
+                    .unwrap()
+                    .get(url)
+                    .send()
+                    .await
+                    .map(|r| r.status().as_u16())
+                    .map_err(|e| e.to_string())
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let _ = server.shutdown().await;
+            (id, client.await.unwrap())
+        }));
+    }
+    for run in runs {
+        let (id, answer) = run.await.unwrap();
+        assert_eq!(answer, Ok(200), "{id}: answered {answer:?}");
+    }
+}
