@@ -48,6 +48,7 @@ Status: `next` (do now, in this order), `later`, `blocked` (needs a decision or 
 | 41 | HTTP/2 flood shapes (rapid reset, CONTINUATION, SETTINGS, PING) | **done** (cleartext on five adapters, TLS on four) | `docs/HARDENING-PROBES.md`. actix-web is not probed: no h2c, and HTTP/1.1 only over TLS. |
 | 42 | Opt-in write-idle timeout knob (pm-ants 2026-12-07, option c) | **done** | `Limits::write_idle_timeout`, off by default (`docs/LIMITS-BY-ADAPTER.md`): hyper, axum, poem, salvo; actix-web over TLS only; not warp. `tests/write_idle.rs`. |
 | 43 | rustls crypto provider: `ring` is deprecated since 0.23.48 (no post-quantum algorithms); move to `aws-lc-rs` or let the consumer choose | open | Decide first: `aws-lc-rs` changes what a consumer needs to build the `tls` and `https` features (native code), and `rcgen`, `hyper-rustls` and `tokio-rustls` are set to `ring` too. Until then each use carries `#[allow(deprecated)]`. |
+| 44 | `Json(value)` as a response (the README and guide said there was none; JSON was the biggest friction in the first fresh-eyes trial) | **done** (branch `json-response`) | `IntoResponse` for `Json<T: Serialize>`; a value that cannot be written is `500` with none of the status or headers given around it. Core test, and `201` over a real connection on every adapter. |
 
 ## First-release gate (EXPECTATIONS 6.24: easy is the product)
 
