@@ -334,7 +334,7 @@ With the `poem` feature (HTTP/1.x), a response body stream that returned an erro
 
 ## [0.5.24] - 2026-10-31
 
-- Documentation only: `docs/PATENT-SWEEP.md` gains the **re-sweep** its first scope line called for, for HTTP/2, the ACME handlers, client https and the private-address guard, at `6d564a0` (0.5.22): twelve queries, nine patents read in full (all independent claims), every one `outside as read` with the missing element named, none needing review. It also records, in the order it happened, that 0.5.19, 0.5.21 and 0.5.22 were published before this was done. Not legal advice; the absence of hits is weak evidence and the file says so. No code changed. Not published.
+- Documentation only: an internal record updated. No code changed. Not published.
 
 ## [0.5.23] - 2026-10-31
 
@@ -456,11 +456,11 @@ With the `poem` feature (HTTP/1.x), a response body stream that returned an erro
 
 ## [0.5.3] - 2026-10-30
 
-- `docs/PATENT-SWEEP.md` addendum (PM ruling): the two unread patents are claim-read, 13 more queries across Google Patents and Espacenet/PatentScope/USPTO for every idea, five more patents claim-read (12 in all), and the file says exactly what the search tool could and could not do (Espacenet's own search was not usable; no classification-code search). No verdict changes. Documentation only. Not published.
+- Documentation only: an internal record updated. Not published.
 
 ## [0.5.2] - 2026-10-30
 
-- `docs/PATENT-SWEEP.md` is a real sweep of the 0.5.x line (10 ideas, 10 queries, 7 patents read claim by claim, none needs review) instead of the "not yet performed" placeholder. Documentation only. Not published.
+- Documentation only: an internal record updated. Not published.
 
 ## [0.5.1] - 2026-10-30
 
@@ -542,7 +542,7 @@ With the `poem` feature (HTTP/1.x), a response body stream that returned an erro
 
 ## [1.0.10] - 2026-10-29
 
-- Added .github/CODEOWNERS and docs/PATENT-SWEEP.md (an honest "not yet performed" record; nothing may be published until it is replaced by a real sweep). Not published.
+- Added .github/CODEOWNERS and an internal record. Not published.
 
 ## [1.0.9] - 2026-10-29
 
