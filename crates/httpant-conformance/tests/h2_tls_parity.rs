@@ -190,10 +190,17 @@ async fn h2_over_tls_agrees_on_every_adapter() {
         let req = hyper::Request::get(uri("/fail"))
             .body(Empty::new())
             .unwrap();
-        row.insert(
-            "failing response body".into(),
-            status_and_body(&mut s, req).await,
-        );
+        // The error either resets the stream before the head is read or cuts the body after a 200 head: both are a body that was not
+        // ended as complete, and which one the client sees depends on timing. Only a complete answer is a divergence.
+        let answer = status_and_body(&mut s, req).await;
+        let answer = if answer.ends_with("body complete") {
+            answer
+        } else if answer == "stream reset or connection closed" || answer.ends_with("body cut") {
+            "cut, not complete".to_owned()
+        } else {
+            answer
+        };
+        row.insert("failing response body".into(), answer);
 
         // A panic, then an ordinary request on the same connection.
         let mut s = connect::<Empty<Bytes>>(addr, &client).await.unwrap();

@@ -68,7 +68,7 @@ async fn a_real_failing_accept_is_reported_and_the_server_recovers() {
 
         let events = seen.lock().unwrap().clone();
         assert!(
-            matches!(events.first(), Some(ServerEvent::AcceptFailed { error, .. }) if error.contains("open files")),
+            matches!(events.first(), Some(ServerEvent::AcceptFailed { error, .. }) if error.contains("os error 24")),
             "{id}: no AcceptFailed for a real EMFILE, saw {events:?}"
         );
 
