@@ -30,6 +30,17 @@ const HEADER_TIMEOUT_NOT_SET: &[&str] = &["axum", "poem"];
 
 static HANDLER_SAW: Mutex<Option<String>> = Mutex::new(None);
 
+/// What the handler saw of its request body, waiting up to 5 s for it (a loaded runner can answer the client first).
+async fn handler_saw() -> String {
+    for _ in 0..100 {
+        if let Some(seen) = HANDLER_SAW.lock().unwrap().clone() {
+            return seen;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    "never finished".to_owned()
+}
+
 async fn ok(_req: Request) -> Response {
     "ok".into_response()
 }
@@ -175,14 +186,10 @@ async fn h2_over_tls_agrees_on_every_adapter() {
             .body(cut_body(1))
             .unwrap();
         let answer = status_and_body(&mut s, req).await;
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let saw = HANDLER_SAW.lock().unwrap().clone();
+        let saw = handler_saw().await;
         row.insert(
             "cut request body".into(),
-            format!(
-                "client: {answer}; handler: {}",
-                saw.unwrap_or("never finished".into())
-            ),
+            format!("client: {answer}; handler: {}", saw),
         );
 
         // A response body whose source fails part way.
@@ -237,14 +244,7 @@ async fn h2_over_tls_agrees_on_every_adapter() {
         let answer = status_and_body(&mut s, req).await;
         row.insert(
             "over limit, no length".into(),
-            format!(
-                "client: {answer}; handler: {}",
-                HANDLER_SAW
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .unwrap_or("never finished".into())
-            ),
+            format!("client: {answer}; handler: {}", handler_saw().await),
         );
 
         // A body that stalls after 100 bytes (the limit is a 1 s idle wait).
@@ -264,14 +264,7 @@ async fn h2_over_tls_agrees_on_every_adapter() {
         let answer = status_and_body(&mut s, req).await;
         row.insert(
             "stalled request body".into(),
-            format!(
-                "client: {answer}; handler: {}",
-                HANDLER_SAW
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .unwrap_or("never finished".into())
-            ),
+            format!("client: {answer}; handler: {}", handler_saw().await),
         );
 
         // Connected and negotiated, then silent: does the server let go?
