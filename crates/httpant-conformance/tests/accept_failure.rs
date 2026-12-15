@@ -81,7 +81,12 @@ async fn a_real_failing_accept_is_reported_and_the_server_recovers() {
             .unwrap();
         let mut answer = String::new();
         waiting.read_to_string(&mut answer).unwrap();
-        assert!(answer.starts_with("HTTP/1.1 200"), "{id}: {answer:?}");
+        // The message names only the adapter and the length: nothing read from the socket is printed.
+        assert!(
+            answer.starts_with("HTTP/1.1 200"),
+            "{id}: the connection that was waiting was not answered 200 ({} bytes came back)",
+            answer.len()
+        );
         let _ = server.shutdown().await;
     }
 }
