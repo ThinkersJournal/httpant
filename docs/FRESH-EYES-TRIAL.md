@@ -353,3 +353,9 @@ above apply: it was told, not prevented, from reading elsewhere, and its startin
 | fixed port | left: the examples take `127.0.0.1:0` so they can run anywhere |
 | no header array or `HeaderMap` tuple, no `Body: From<String>`, unhelpful `Handler` error | ROADMAP row 38 |
 | no JSON helper | left: documented as not offered |
+
+## Run 5 (2026-12-15): the 0.10.0 README against the published crates
+
+A fresh `sonnet` subagent, given only the README at `8a3d8b7` and the real crates.io (httpant 0.10.0 published), told not to read other folders, the web or the registry sources (told, not prevented). About 164 s, 110 s of it waiting for build slots. **Pass**: the first example, the `hyper` example, both unknown-adapter messages (`unknown adapter `nonexistent`: use one of ["hyper"]`, `adapter `axum` is not compiled in: enable the `axum` feature`) and the routes/limits example all built without a warning and matched the README. Not tried: TLS, JSON, State, Form, proxy.
+
+Its notes, for the README owner: example 2 prints nothing, like example 1, and the "exit status 0 worked" sentence is stated only for the first; later examples need `src/bin/*.rs` and `cargo run --bin`, which the README does not say (a plain `cargo run` then stops working); the features (`actix-web`, `axum`, `http2`, `https`, `poem`, `salvo`, `tls`, `warp`) are never listed in one place; the C-compiler need of `tls` and `https` is far below the Install section; `serde_json` appears only in the example at line 73.
