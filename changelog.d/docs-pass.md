@@ -1,3 +1,3 @@
-kind: docs: design section 9 and ROADMAP row 24 corrected
+kind: docs and tests: a real failing accept() is tested; stale docs corrected
 ---
-Design section 9 no longer promises a `.native(..)` escape hatch that was never built, and ROADMAP row 24 no longer says row 23 stays unbuilt (row 23 shipped). Documentation only; no code changed.
+A new Linux test (`crates/httpant-conformance/tests/accept_failure.rs`) makes a real `accept()` fail with `EMFILE` on hyper, axum, poem and salvo and checks that `ServerEvent::AcceptFailed` is reported and the waiting connection is served once descriptors return. Design section 9 no longer promises a `.native(..)` escape hatch that was never built, ROADMAP row 24 no longer says row 23 stays unbuilt, and `Cargo.lock` moves autocfg, httpdate, hyper-rustls, impl-more, pem and tracing to their newest releases. No library code changed.
