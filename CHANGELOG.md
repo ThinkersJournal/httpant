@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] - 2026-12-15
+
+`docs/BENCHMARKS.md` gains the 0.10.1 re-run: every adapter's HTTPAnt-to-bare ratio is lower than in November, and actix-web's drop (about 0.77 to 0.61) is outside the measured noise; a bisect did not isolate a cause and none is claimed. ROADMAP row 12 records 10 more clean runs under 4-core load. One test (`h2_tls_parity`) now waits for the handler up to 5 s instead of a fixed 500 ms (a slow CI runner lost that race once). No library code changed.
+
 ## [0.10.1] - 2026-12-15
 
 A new h2-over-TLS parity test (`h2_tls_parity.rs`: cut and stalled request bodies, a failing response body, a panic, limits, a silent connection; all agree across the adapters that negotiate h2) and a Linux test (`crates/httpant-conformance/tests/accept_failure.rs`) makes a real `accept()` fail with `EMFILE` on hyper, axum, poem and salvo and checks that `ServerEvent::AcceptFailed` is reported and the waiting connection is served once descriptors return. Design section 9 no longer promises a `.native(..)` escape hatch that was never built, ROADMAP row 24 no longer says row 23 stays unbuilt, and `Cargo.lock` moves autocfg, httpdate, hyper-rustls, impl-more, pem and tracing to their newest releases. No library code changed.
