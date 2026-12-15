@@ -27,3 +27,6 @@ rcgen.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "net", "io-util", "time"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rlimit.workspace = true

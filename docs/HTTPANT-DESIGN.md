@@ -199,8 +199,8 @@ two adapters pass the basic suite.
 Tower is the middleware standard: any `tower::Layer<BoxService>` applies via `.layer()`, and the core ships none of its own beyond routing (the old crate's
 logging/cors/auth middleware are discarded; `tower-http` has trace, cors, compression, timeout, request-id). Middleware runs **inside** HTTPAnt, wrapping the
 router service, before any framework sees the request, so it behaves identically on every adapter and needs no per-framework bridge. The cost is that the
-framework's own native middleware is not used; that is intended (agnosticism over framework features). A framework-native escape hatch exists per adapter
-(`Server::with_adapter("axum")?.native(|router| ..)`), clearly outside the portable surface; code using it is not portable and the type says so.
+framework's own native middleware is not used; that is intended (agnosticism over framework features). There is no framework-native escape hatch: an earlier draft
+promised one (`Server::with_adapter("axum")?.native(|router| ..)`) and it was never built (ROADMAP row 33); a consumer that needs one asks for it.
 
 ## 10. Ant-first
 
