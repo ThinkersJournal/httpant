@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-15
+
+A new h2-over-TLS parity test (`h2_tls_parity.rs`: cut and stalled request bodies, a failing response body, a panic, limits, a silent connection; all agree across the adapters that negotiate h2) and a Linux test (`crates/httpant-conformance/tests/accept_failure.rs`) makes a real `accept()` fail with `EMFILE` on hyper, axum, poem and salvo and checks that `ServerEvent::AcceptFailed` is reported and the waiting connection is served once descriptors return. Design section 9 no longer promises a `.native(..)` escape hatch that was never built, ROADMAP row 24 no longer says row 23 stays unbuilt, and `Cargo.lock` moves autocfg, httpdate, hyper-rustls, impl-more, pem and tracing to their newest releases. No library code changed.
+
 ## [0.10.0] - 2026-12-14
 
 rustls deprecated its `ring` provider, which has no post-quantum algorithms. The `tls` and `https` features now use `aws-lc-rs`, and the key exchange prefers `X25519MLKEM768`. **What breaks:** building either feature now compiles AWS-LC, a C library, so it needs a C compiler (NASM is not needed on Windows). A rustls `CryptoProvider` that the application installs as the process default is used instead of aws-lc-rs, including one installed for another library. The default build is unchanged. Tested: the negotiated group on server and client, with and without an installed provider; CI builds Windows with the prebuilt NASM objects, Linux, static musl (new job) and the minimum Rust version.
