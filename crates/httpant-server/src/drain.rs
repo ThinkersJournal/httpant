@@ -233,8 +233,12 @@ mod tests {
         }))
     }
 
+    /// A request that says it has a body (chunked, so no declared length is over any cap).
     fn request() -> http::request::Builder {
-        http::Request::builder().method("GET").uri("/")
+        http::Request::builder()
+            .method("POST")
+            .uri("/")
+            .header("transfer-encoding", "chunked")
     }
 
     fn with_body(
@@ -279,6 +283,17 @@ mod tests {
             "stopped near the cap, took {n}"
         );
         assert_eq!(res.headers().get(CONNECTION).unwrap(), "close");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_frames_no_body_goes_straight_to_the_service() {
+        let taken = Arc::new(AtomicU64::new(0));
+        let plain = http::Request::builder().method("GET").uri("/");
+        let req = with_body(plain, 40, 1024, &taken);
+        let res = call(Limits::default(), req).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(taken.load(Ordering::SeqCst), 0);
+        assert!(res.headers().get(CONNECTION).is_none());
     }
 
     #[tokio::test]
