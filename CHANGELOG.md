@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.5] - 2026-12-16
+
+From the fresh-eyes trial of 0.10.0 (`docs/FRESH-EYES-TRIAL.md`, run 5): the README now lists every feature in one table under Install, says near Install that `tls` and `https` need a C compiler, that examples using `serde_json` or `serde` need them added, and that an example goes in `src/main.rs` or `src/bin/<name>.rs`. No code change.
+
 ## [0.10.4] - 2026-12-16
 
 `docs/BENCHMARKS.md` records the four A/B series that followed the 0.10.1 re-run (medians, ranges, pass counts, box load) and states what they show (the drain from #71 about 0.06, `idle::wrap` about 0.025, the rest inside the spread) and what they do not. It also retracts the 0.10.1 section's "drift, not a single step". No code change.
