@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.3] - 2026-12-16
+
+Since 0.7.10 (#71) every request passed through `drain::wrap`, which cost actix-web about 0.10 of its HTTPAnt/bare ratio (A/B: eca11ae with
+the wrap removed 0.79, eca11ae 0.695, bc8826c 0.795). The drain is now a service of its own: a request with no `Content-Length` (or 0) and no
+`Transfer-Encoding` goes straight to the inner service, with no clone, no extra future and no shared body. Requests that can carry a body are
+drained exactly as before (caps, timeout, `Connection: close` unchanged). This partly recovers the ratio (actix-web constant route, 8 passes:
+bc8826c 0.78, main 0.645, this change 0.685); it does not close the gap, and no cause is claimed for the rest.
+
 ## [0.10.2] - 2026-12-15
 
 `docs/BENCHMARKS.md` gains the 0.10.1 re-run: every adapter's HTTPAnt-to-bare ratio is lower than in November, and actix-web's drop (about 0.77 to 0.61) is outside the measured noise; a bisect did not isolate a cause and none is claimed. ROADMAP row 12 records 10 more clean runs under 4-core load. One test (`h2_tls_parity`) now waits for the handler up to 5 s instead of a fixed 500 ms (a slow CI runner lost that race once). No library code changed.
