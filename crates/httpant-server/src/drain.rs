@@ -20,7 +20,9 @@ use std::time::Duration;
 
 use http_body::{Body as _, Frame, SizeHint};
 use httpant_core::http::Version;
-use httpant_core::http::header::{CONNECTION, CONTENT_LENGTH, EXPECT, HeaderValue};
+use httpant_core::http::header::{
+    CONNECTION, CONTENT_LENGTH, EXPECT, HeaderValue, TRANSFER_ENCODING,
+};
 use httpant_core::{Body, BoxError, BoxService, Bytes, Request, Response};
 use tower::ServiceExt;
 
@@ -32,10 +34,55 @@ pub(crate) fn wrap(limits: Limits, svc: BoxService) -> BoxService {
     if cap == 0 {
         return svc;
     }
-    BoxService::new(tower::service_fn(move |req: Request| {
-        let svc = svc.clone();
-        async move { Ok::<_, Infallible>(serve(svc, req, cap, timeout).await) }
-    }))
+    BoxService::new(Drain { svc, cap, timeout })
+}
+
+/// The wrapper as a service of its own, so a request that cannot have a body goes straight to the inner service: no clone, no extra future.
+#[derive(Clone)]
+struct Drain {
+    svc: BoxService,
+    cap: u64,
+    timeout: Duration,
+}
+
+type Inner = <BoxService as tower::Service<Request>>::Future;
+
+/// The inner service's own future (nothing to drain), or the draining one.
+enum DrainFuture {
+    Straight(Inner),
+    Draining(Pin<Box<dyn Future<Output = Result<Response, Infallible>> + Send>>),
+}
+
+impl Future for DrainFuture {
+    type Output = Result<Response, Infallible>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // Both futures are boxed, so `DrainFuture` is `Unpin`.
+        match self.get_mut() {
+            Self::Straight(f) => Pin::new(f).poll(cx),
+            Self::Draining(f) => f.as_mut().poll(cx),
+        }
+    }
+}
+
+impl tower::Service<Request> for Drain {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = DrainFuture;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.svc.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: Request) -> DrainFuture {
+        if !may_drain(&req, self.cap) {
+            return DrainFuture::Straight(self.svc.call(req));
+        }
+        let (svc, cap, timeout) = (self.svc.clone(), self.cap, self.timeout);
+        DrainFuture::Draining(Box::pin(async move {
+            Ok::<_, Infallible>(serve(svc, req, cap, timeout).await)
+        }))
+    }
 }
 
 /// Whether the body of `req` is worth reading after the handler: there is one, it is not a case listed in the module documentation.
@@ -44,6 +91,14 @@ fn may_drain(req: &Request, cap: u64) -> bool {
         return false;
     }
     if req.headers().contains_key(EXPECT) || req.body().is_end_stream() {
+        return false;
+    }
+    // HTTP/1 frames a body with `Content-Length` or `Transfer-Encoding` and by nothing else: without either (a plain `GET`) there is none.
+    let declared_empty = req
+        .headers()
+        .get(CONTENT_LENGTH)
+        .is_none_or(|v| v.as_bytes().trim_ascii() == b"0");
+    if declared_empty && !req.headers().contains_key(TRANSFER_ENCODING) {
         return false;
     }
     let declared = req
@@ -178,8 +233,12 @@ mod tests {
         }))
     }
 
+    /// A request that says it has a body (chunked, so no declared length is over any cap).
     fn request() -> http::request::Builder {
-        http::Request::builder().method("GET").uri("/")
+        http::Request::builder()
+            .method("POST")
+            .uri("/")
+            .header("transfer-encoding", "chunked")
     }
 
     fn with_body(
@@ -224,6 +283,17 @@ mod tests {
             "stopped near the cap, took {n}"
         );
         assert_eq!(res.headers().get(CONNECTION).unwrap(), "close");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_frames_no_body_goes_straight_to_the_service() {
+        let taken = Arc::new(AtomicU64::new(0));
+        let plain = http::Request::builder().method("GET").uri("/");
+        let req = with_body(plain, 40, 1024, &taken);
+        let res = call(Limits::default(), req).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        assert_eq!(taken.load(Ordering::SeqCst), 0);
+        assert!(res.headers().get(CONNECTION).is_none());
     }
 
     #[tokio::test]
