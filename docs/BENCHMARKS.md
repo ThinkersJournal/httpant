@@ -142,7 +142,7 @@ What this adds, and what it still does not support:
 Measured at `dd5626c` (0.10.1), 2026-12-15, release build, rustc 1.100.1, same harness defaults as the 11-round run above (11 rounds, 64 connections, 3 s, 4 and 4 threads), same machine, other lanes' processes possibly running. Median HTTPAnt / bare, constant route, with the 2026-11-11 figure in brackets: hyper 0.84 (0.93), axum 0.83 (0.93), actix-web 0.62 (0.79), poem 0.83 (0.94), salvo 0.81 (0.90), warp 0.61 (0.69). Item route: hyper 0.83 (0.86), axum 0.79 (0.97), actix-web 0.63 (0.76), poem 0.82 (0.85), salvo 0.76 (0.87), warp 0.60 (0.62). Zero wrong answers in every cell. The ceiling was 37,493 req/s (constant) and 41,930 (item), against about 41,000 and 37,000 in November, so the machine was not the same in every respect.
 
 - **Is it the machine?** Partly, for the bare numbers; not for actix-web. Run back to back on the same machine, alternating, 5 rounds, constant route: the old commit `033b949` gave hyper 0.91 and 0.90 and actix-web 0.76 and 0.78; `dd5626c` gave hyper 0.85 and 0.91 (the second pass had a ceiling of 35,005 and a worst round of 0.25) and actix-web 0.60 and 0.63. **actix-web's drop is outside that noise; hyper's is not clearly.** The two harnesses differ (the old one lacks later changes), so this is a lead, not a measurement of the library alone.
-- **Bisect, not conclusive.** From `bc8826c` (actix-web 0.79, 5 rounds) the same measurement gave 0.72 at `0e33dc8`, 0.66 at `ef8a0de`, 0.70 at `4957918`, 0.65 at `874bdd4` and 0.67 at `395dea1`. `git bisect` with a 0.70 cut stopped on `395dea1`, whose diff is a version stamp: the cut sits inside the noise (about 0.04), so the stop is not a cause. What the series does show is a drift down between `0e33dc8` and `ef8a0de` (PRs #91 to #99, among them local routes, panic handling and `Server::on_event`), not a single step. Nothing was profiled; no cause is claimed.
+- **Bisect, not conclusive.** From `bc8826c` (actix-web 0.79, 5 rounds) the same measurement gave 0.72 at `0e33dc8`, 0.66 at `ef8a0de`, 0.70 at `4957918`, 0.65 at `874bdd4` and 0.67 at `395dea1`. `git bisect` with a 0.70 cut stopped on `395dea1`, whose diff is a version stamp: the cut sits inside the noise (about 0.04), so the stop is not a cause. What the series does show is a drift down between `0e33dc8` and `ef8a0de` (PRs #91 to #99, among them local routes, panic handling and `Server::on_event`), not a single step. Nothing was profiled; no cause is claimed. **Superseded below: the drift is mostly one step at #71, the unread-body drain, which a later A/B isolated.**
 - Still one body size, cleartext HTTP/1.1, GET only.
 
 ## The drain wrapper cost actix-web about 0.10; a body-less shortcut recovers part of it
@@ -159,3 +159,18 @@ A/B on actix-web, constant route, median HTTPAnt/bare, 8 interleaved passes of 5
 
 `n/m`: not measured. A first attempt (one non-waiting look at the body, no timer) recovered nothing (0.615 against 0.615 for main). The shortcut recovers about 0.04 of
 the 0.14 gap to bc8826c; the rest is not isolated (the range holds #77 to #85, each inside the spread). No cause is claimed for it.
+
+## Where the actix-web ratio went, and what is and is not known (2026-12-16, 0.10.3)
+
+Everything below is **measured with noise: the ranges overlap**, on a machine other lanes were building on, so differences of 0.02 to 0.04 cannot be read. Medians are HTTPAnt / bare, actix-web, constant route; `n` is the number of passes (each pass is 3 or 5 rounds), and the box load is the count of `cargo`, `rustc`, `clippy-driver` and `link` processes at launch where it was recorded.
+
+| Measurement | Builds (median, range) | n | Load |
+|---|---|---|---|
+| Range A/B, 5 rounds | bc8826c 0.80 (0.76-0.89); eca11ae (#71) 0.685 (0.66-0.72); d47fde5 (#77) 0.71; e244c02 (#78) 0.67; b0a2cd9 (#79) 0.67; e3136df (#80) 0.685; 4700bee (#85) 0.68; 0e33dc8 0.655 (0.61-0.70) | 6 (5 for two) | not recorded |
+| Drain A/B, 5 rounds | bc8826c 0.795; 6f7209b (#68) 0.79; eca11ae without `drain::wrap` 0.79; eca11ae 0.695 | 8 | not recorded |
+| Layer A/B, 5 rounds, direct | bc8826c 0.77 (0.76-0.80); eca11ae without the drain 0.77 (0.72-0.82); 0e33dc8 0.675 (0.63-0.72); 0e33dc8 without the drain 0.735 (0.69-0.80); 0e33dc8 without the drain and `idle::wrap` 0.76 (0.74-0.81) | 6 | not recorded |
+| 0.10.3 check, 3 rounds, plain build slot | bc8826c 0.815 (0.73-1.09); main at 0.10.3 0.66 (0.57-0.84); idle-timeout bypass 0.655 (0.46-0.79) | 6 | 4 to 76 |
+
+- **What the data say:** the drain wrapper from #71 accounts for about 0.06 of the ratio and `idle::wrap` (the body read timeout) for about 0.025; the rest of the range between `bc8826c` and `0e33dc8` is inside the spread. 0.10.3 (#111) skips the drain for a request that cannot carry a body and recovered about 0.04, to 0.66 to 0.69 (`bc8826c` was 0.77 to 0.80 in the same sessions).
+- **What they do not say:** which part of the remaining 0.08 is the two layers' per-request cost (a clone and an extra boxed future each) and which is noise. Taking the same shortcut in `idle::wrap` (`lane/idle-cost`, 7718c2a, pushed, not opened as a PR) measured 0.655 against 0.66, no gain.
+- A clean A/B needs a box with no other build running (load at most 2); none was available. **No further optimisation is claimed**, and the 0.10.3 figure is accepted as measured with noise.
