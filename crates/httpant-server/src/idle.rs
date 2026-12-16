@@ -13,7 +13,9 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use http_body::{Body as _, Frame, SizeHint};
-use httpant_core::{Body, BodyReadTimeout, BoxError, BoxService, Bytes, Request};
+use httpant_core::http::Version;
+use httpant_core::http::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
+use httpant_core::{Body, BodyReadTimeout, BoxError, BoxService, Bytes, Request, Response};
 use tokio::time::Sleep;
 use tower::ServiceExt;
 
@@ -25,9 +27,64 @@ pub(crate) fn wrap(limits: Limits, svc: BoxService) -> BoxService {
     if idle.is_zero() {
         return svc;
     }
-    BoxService::new(tower::service_fn(move |req: Request| {
-        let svc = svc.clone();
-        async move {
+    BoxService::new(Idle { svc, idle })
+}
+
+/// The wrapper as a service of its own, so a request that cannot have a body goes straight to the inner service: no clone, no extra future.
+#[derive(Clone)]
+struct Idle {
+    svc: BoxService,
+    idle: Duration,
+}
+
+type Inner = <BoxService as tower::Service<Request>>::Future;
+
+/// The inner service's own future (no body to time), or the one that wraps the body.
+enum IdleFuture {
+    Straight(Inner),
+    Wrapped(Pin<Box<dyn Future<Output = Result<Response, Infallible>> + Send>>),
+}
+
+impl Future for IdleFuture {
+    type Output = Result<Response, Infallible>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // Both futures are boxed, so `IdleFuture` is `Unpin`.
+        match self.get_mut() {
+            Self::Straight(f) => Pin::new(f).poll(cx),
+            Self::Wrapped(f) => f.as_mut().poll(cx),
+        }
+    }
+}
+
+/// HTTP/1 frames a body with `Content-Length` or `Transfer-Encoding` and by nothing else: a request with neither (a plain `GET`), or an empty
+/// `Content-Length`, has none. Other versions are never judged from their headers.
+fn cannot_have_body(req: &Request) -> bool {
+    if req.version() > Version::HTTP_11 {
+        return false;
+    }
+    let empty = req
+        .headers()
+        .get(CONTENT_LENGTH)
+        .is_none_or(|v| v.as_bytes().trim_ascii() == b"0");
+    empty && !req.headers().contains_key(TRANSFER_ENCODING)
+}
+
+impl tower::Service<Request> for Idle {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = IdleFuture;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.svc.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: Request) -> IdleFuture {
+        if cannot_have_body(&req) {
+            return IdleFuture::Straight(self.svc.call(req));
+        }
+        let (svc, idle) = (self.svc.clone(), self.idle);
+        IdleFuture::Wrapped(Box::pin(async move {
             let (parts, body) = req.into_parts();
             let body = if body.is_end_stream() {
                 body
@@ -43,8 +100,8 @@ pub(crate) fn wrap(limits: Limits, svc: BoxService) -> BoxService {
                     .await
                     .unwrap_or_else(|e| match e {}),
             )
-        }
-    }))
+        }))
+    }
 }
 
 /// A request body that fails with [`BodyReadTimeout`] once a wait for data has lasted `idle`.
@@ -134,6 +191,7 @@ mod tests {
         http::Request::builder()
             .method("POST")
             .uri("/")
+            .header("transfer-encoding", "chunked")
             .body(Body::new(Fed(rx)))
             .expect("request")
     }
