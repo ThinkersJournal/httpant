@@ -27,6 +27,19 @@ cargo add httpant
 cargo add tokio --features macros,rt-multi-thread    # for #[tokio::main]
 ```
 
+The default build serves on hyper and needs nothing else. Features, all off by default (add with `--features a,b`):
+
+| Feature | What it adds |
+|---|---|
+| `axum`, `actix-web`, `poem`, `salvo`, `warp` | serve on that web library instead of hyper (see [Choose the web library](#choose-the-web-library)) |
+| `tls` | terminate TLS in the server (rustls) from a `CertSource` you provide |
+| `http2` | HTTP/2 over TLS (needs `tls`) |
+| `https` | the client calls `https://` URLs |
+
+`tls` and `https` compile AWS-LC, a C library, so those builds need a C compiler (see [What you get](#what-you-get)). A later example that
+uses `serde_json` or `serde` needs them in your `Cargo.toml` too (`cargo add serde_json`; `cargo add serde --features derive`). The examples here are
+each a whole program: put one in `src/main.rs`, or in `src/bin/<name>.rs` and run it with `cargo run --bin <name>`.
+
 ## Routes, request bodies and limits
 
 A path parameter is written `:name` (not `{name}`, which is matched as literal text), a final `*name` takes the rest of the path, and a handler
