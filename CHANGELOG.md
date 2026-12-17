@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.6] - 2026-12-17
+
+The `deny` job runs cargo-deny from the checksummed release binary of CodeRipper's composite action (cargo-deny 0.20.2, SHA-256 checked, no Docker Hub pull, which throttles) instead of the EmbarkStudios Docker image. The job name, the checks and `deny.toml` are unchanged.
+
+— lane: coderipper
+
 ## [0.10.5] - 2026-12-16
 
 From the fresh-eyes trial of 0.10.0 (`docs/FRESH-EYES-TRIAL.md`, run 5): the README now lists every feature in one table under Install, says near Install that `tls` and `https` need a C compiler, that examples using `serde_json` or `serde` need them added, and that an example goes in `src/main.rs` or `src/bin/<name>.rs`. No code change.
