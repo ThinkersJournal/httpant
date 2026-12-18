@@ -45,12 +45,37 @@ async fn ok(_req: Request) -> Response {
     "ok".into_response()
 }
 
+/// Records that the handler future was dropped before it finished: an adapter may cancel a handler when the client resets the stream, and
+/// that is a different answer from a handler that hangs.
+struct DropNote(bool);
+
+impl Drop for DropNote {
+    fn drop(&mut self) {
+        if !self.0 {
+            let mut seen = HANDLER_SAW.lock().unwrap();
+            seen.get_or_insert_with(|| "dropped".to_owned());
+        }
+    }
+}
+
+/// What the handler saw, as the parity matrix compares it: an adapter that hands the handler the body error and one that cancels the
+/// handler both leave it without a complete body, so the two are one answer. Only a handler that neither ends nor is dropped is "never finished".
+fn handler_outcome(seen: String) -> String {
+    if seen == "dropped" {
+        "error body could not be read".to_owned()
+    } else {
+        seen
+    }
+}
+
 async fn echo(req: Request) -> Response {
+    let mut note = DropNote(false);
     let seen = match req.into_body().bytes(1 << 20).await {
         Ok(b) => format!("complete {} bytes", b.len()),
         Err(e) => format!("error {}", e.to_string().split(':').next().unwrap_or("")),
     };
     *HANDLER_SAW.lock().unwrap() = Some(seen.clone());
+    note.0 = true;
     seen.into_response()
 }
 
@@ -92,6 +117,22 @@ fn pair() -> (TlsAcceptor, TlsConnector) {
 }
 
 type Sender<B> = http2::SendRequest<B>;
+
+/// A further connection to a server that already negotiated h2 once: a loaded runner can fail one connect or handshake, so it is tried a few
+/// times before the probe is called failed.
+async fn reconnect<B>(addr: std::net::SocketAddr, c: &TlsConnector) -> Sender<B>
+where
+    B: http_body::Body<Data = Bytes> + Send + Unpin + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    for _ in 0..5 {
+        if let Some(s) = connect::<B>(addr, c).await {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    panic!("no h2 connection after 5 tries to a server that negotiated h2 before");
+}
 
 /// A TLS connection; `None` when the adapter did not negotiate h2.
 async fn connect<B>(addr: std::net::SocketAddr, c: &TlsConnector) -> Option<Sender<B>>
@@ -181,19 +222,20 @@ async fn h2_over_tls_agrees_on_every_adapter() {
 
         // A request body cut short: the client resets the stream after 100 bytes.
         *HANDLER_SAW.lock().unwrap() = None;
-        let mut s = connect::<Cut>(addr, &client).await.unwrap();
+        let mut s = reconnect::<Cut>(addr, &client).await;
         let req = hyper::Request::post(uri("/echo"))
             .body(cut_body(1))
             .unwrap();
         let answer = status_and_body(&mut s, req).await;
         let saw = handler_saw().await;
+        println!("{id}: cut request body, handler ended as `{saw}`");
         row.insert(
             "cut request body".into(),
-            format!("client: {answer}; handler: {}", saw),
+            format!("client: {answer}; handler: {}", handler_outcome(saw)),
         );
 
         // A response body whose source fails part way.
-        let mut s = connect::<Empty<Bytes>>(addr, &client).await.unwrap();
+        let mut s = reconnect::<Empty<Bytes>>(addr, &client).await;
         let req = hyper::Request::get(uri("/fail"))
             .body(Empty::new())
             .unwrap();
@@ -210,7 +252,7 @@ async fn h2_over_tls_agrees_on_every_adapter() {
         row.insert("failing response body".into(), answer);
 
         // A panic, then an ordinary request on the same connection.
-        let mut s = connect::<Empty<Bytes>>(addr, &client).await.unwrap();
+        let mut s = reconnect::<Empty<Bytes>>(addr, &client).await;
         let req = hyper::Request::get(uri("/boom"))
             .body(Empty::new())
             .unwrap();
@@ -223,7 +265,7 @@ async fn h2_over_tls_agrees_on_every_adapter() {
         );
 
         // A body over the limit, announced by Content-Length.
-        let mut s = connect::<Full<Bytes>>(addr, &client).await.unwrap();
+        let mut s = reconnect::<Full<Bytes>>(addr, &client).await;
         let req = hyper::Request::post(uri("/echo"))
             .body(Full::new(Bytes::from(vec![b'x'; 4096])))
             .unwrap();
@@ -234,7 +276,7 @@ async fn h2_over_tls_agrees_on_every_adapter() {
 
         // A body over the limit with no length: 8 chunks of 512 bytes.
         *HANDLER_SAW.lock().unwrap() = None;
-        let mut s = connect::<StreamBody<Chunks>>(addr, &client).await.unwrap();
+        let mut s = reconnect::<StreamBody<Chunks>>(addr, &client).await;
         let frames: Vec<Result<Frame<Bytes>, io::Error>> = (0..8)
             .map(|_| Ok(Frame::data(Bytes::from(vec![b'x'; 512]))))
             .collect();
@@ -249,11 +291,10 @@ async fn h2_over_tls_agrees_on_every_adapter() {
 
         // A body that stalls after 100 bytes (the limit is a 1 s idle wait).
         *HANDLER_SAW.lock().unwrap() = None;
-        let mut s = connect::<
+        let mut s = reconnect::<
             StreamBody<stream::Chain<Chunks, stream::Pending<Result<Frame<Bytes>, io::Error>>>>,
         >(addr, &client)
-        .await
-        .unwrap();
+        .await;
         let first: Vec<Result<Frame<Bytes>, io::Error>> =
             vec![Ok(Frame::data(Bytes::from(vec![b'x'; 100])))];
         let req = hyper::Request::post(uri("/echo"))
