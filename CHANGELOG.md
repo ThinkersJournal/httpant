@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.8] - 2026-12-18
+
+`reconnect` (added in #115) now prints each failed try, and `reconnect_still_fails_when_nothing_is_listening` binds and closes a port and asserts that all five tries fail and the probe panics. Test only, no library change.
+
 ## [0.10.7] - 2026-12-18
 
 The "cut request body" row waited for the handler to report what it saw. An adapter that drops the handler when the client resets the stream (salvo, on a loaded runner) never reports, so the row read "never finished" and the parity matrix failed. The echo handler now records its own drop, and a dropped handler counts as the same answer as one handed the body error. A handler that neither ends nor is dropped is still "never finished". Test only, no library change. The probe also retries a later connection up to five times before calling it failed, since a loaded runner can fail one connect after the server has already negotiated h2.

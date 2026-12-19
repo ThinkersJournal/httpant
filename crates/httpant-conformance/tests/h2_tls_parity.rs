@@ -125,10 +125,11 @@ where
     B: http_body::Body<Data = Bytes> + Send + Unpin + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    for _ in 0..5 {
+    for attempt in 1..=5 {
         if let Some(s) = connect::<B>(addr, c).await {
             return s;
         }
+        eprintln!("reconnect to {addr}: try {attempt} of 5 got no h2 connection");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     panic!("no h2 connection after 5 tries to a server that negotiated h2 before");
@@ -393,4 +394,16 @@ fn the_declarations_are_the_ones_this_file_tests() {
         };
         assert_eq!(a.capabilities().header_read_timeout, want, "{}", a.id());
     }
+}
+
+/// The retry in `reconnect` must not turn a server that is not there into a pass: with nothing listening, all five tries fail and the probe panics.
+#[tokio::test]
+#[should_panic(expected = "no h2 connection after 5 tries")]
+async fn reconnect_still_fails_when_nothing_is_listening() {
+    let (_acceptor, client) = pair();
+    let addr = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap()
+    };
+    let _ = reconnect::<Empty<Bytes>>(addr, &client).await;
 }
