@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.9] - 2026-12-19
+
+The lockfile already resolved 1.3.0, so CI has built and tested it; the declared minimum now matches what is tested. The 1.3.0 release notes (read at github.com/salvo-rs/salvo/releases/tag/v1.3.0) include changes in places the adapter touches: H2/H3 timeout responses omit `Connection`, idle server tasks are reaped, HEAD falls back to GET, and a dot-segment guard. Conformance runs on salvo are in CI at this version.
+
+No library code changed besides that floor: `cargo mutants` was run on five `httpant-server` files, and the 28 misses that can run on Windows now have a test each.
+
 ## [0.10.8] - 2026-12-18
 
 `reconnect` (added in #115) now prints each failed try, and `reconnect_still_fails_when_nothing_is_listening` binds and closes a port and asserts that all five tries fail and the probe panics. Test only, no library change.
