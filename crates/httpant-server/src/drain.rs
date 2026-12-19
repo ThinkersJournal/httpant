@@ -349,6 +349,119 @@ mod tests {
         assert!(res.headers().get(CONNECTION).is_none());
     }
 
+    /// A body that ends exactly at the cap is finished, not refused: the cap is the most that is read, not one byte less.
+    #[tokio::test]
+    async fn a_body_that_ends_exactly_at_the_cap_does_not_close_the_connection() {
+        let taken = Arc::new(AtomicU64::new(0));
+        let req = with_body(request(), 10, 1024, &taken);
+        let res = call(Limits::default().max_drain_bytes(10 * 1024), req).await;
+        assert_eq!(taken.load(Ordering::SeqCst), 10 * 1024);
+        assert!(res.headers().get(CONNECTION).is_none());
+    }
+
+    /// Chunks that step over the cap without landing on it still stop the drain.
+    #[tokio::test]
+    async fn chunks_that_jump_over_the_cap_still_stop_the_drain() {
+        let taken = Arc::new(AtomicU64::new(0));
+        let req = with_body(request(), 10, 3000, &taken);
+        let res = call(Limits::default().max_drain_bytes(10_000), req).await;
+        assert_eq!(res.headers().get(CONNECTION).unwrap(), "close");
+        assert!(taken.load(Ordering::SeqCst) < 30_000);
+    }
+
+    /// The handler sees the end of the body and its size as the real body reports them.
+    #[tokio::test]
+    async fn the_handler_sees_the_real_end_of_stream_and_size() {
+        use std::sync::Mutex as M;
+        type Seen = Vec<(bool, Option<u64>)>;
+        let seen: Arc<M<Seen>> = Arc::new(M::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let svc = BoxService::new(tower::service_fn(move |req: Request| {
+            let log = Arc::clone(&log);
+            async move {
+                let b = req.body();
+                log.lock()
+                    .unwrap()
+                    .push((b.is_end_stream(), b.size_hint().exact()));
+                Ok::<_, Infallible>(StatusCode::OK.into_response())
+            }
+        }));
+        for chunks in [0usize, 3] {
+            let taken = Arc::new(AtomicU64::new(0));
+            let req = with_body(request(), chunks, 4, &taken);
+            wrap(Limits::default(), svc.clone())
+                .oneshot(req)
+                .await
+                .unwrap_or_else(|e| match e {});
+        }
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen[0].0, "an empty body is at its end");
+        assert!(!seen[1].0, "a body with chunks left is not");
+    }
+
+    /// A handler that has read the body to its end sees the end of the stream.
+    #[tokio::test]
+    async fn after_the_handler_reads_to_the_end_the_body_says_so() {
+        let ended = Arc::new(Mutex::new(None));
+        let out = Arc::clone(&ended);
+        let svc = BoxService::new(tower::service_fn(move |req: Request| {
+            let out = Arc::clone(&out);
+            async move {
+                let mut body = req.into_body();
+                while std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
+                    .await
+                    .is_some()
+                {}
+                *out.lock().unwrap() = Some(body.is_end_stream());
+                Ok::<_, Infallible>(StatusCode::OK.into_response())
+            }
+        }));
+        let taken = Arc::new(AtomicU64::new(0));
+        wrap(Limits::default(), svc)
+            .oneshot(with_body(request(), 3, 4, &taken))
+            .await
+            .unwrap_or_else(|e| match e {});
+        assert_eq!(*ended.lock().unwrap(), Some(true));
+    }
+
+    /// The wrapper is ready exactly when the service under it is.
+    #[tokio::test]
+    async fn the_wrapper_is_ready_only_when_the_service_under_it_is() {
+        use tower::Service;
+        let polls = Arc::new(AtomicU64::new(0));
+        let p = Arc::clone(&polls);
+        let inner = ReadyAfterOne { polls: p };
+        let mut svc = BoxService::new(inner);
+        svc = wrap(Limits::default(), svc);
+        std::future::poll_fn(|cx| svc.poll_ready(cx))
+            .await
+            .unwrap_or_else(|e| match e {});
+        assert_eq!(polls.load(Ordering::SeqCst), 2, "pending once, then ready");
+    }
+
+    #[derive(Clone)]
+    struct ReadyAfterOne {
+        polls: Arc<AtomicU64>,
+    }
+
+    impl tower::Service<Request> for ReadyAfterOne {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = std::future::Ready<Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+            if self.polls.fetch_add(1, Ordering::SeqCst) == 0 {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _req: Request) -> Self::Future {
+            std::future::ready(Ok(StatusCode::OK.into_response()))
+        }
+    }
+
     /// A handler that reads the whole body itself leaves nothing to drain, and the answer is not touched.
     #[tokio::test]
     async fn a_body_the_handler_read_is_left_alone() {

@@ -248,6 +248,74 @@ mod tests {
         }
     }
 
+    /// An inner stream that counts what the guard asks of it.
+    #[derive(Default)]
+    struct Spy {
+        flushed: usize,
+        shut: usize,
+        vectored: bool,
+    }
+
+    impl AsyncWrite for Spy {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            self.flushed += 1;
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            self.shut += 1;
+            Poll::Ready(Ok(()))
+        }
+        fn is_write_vectored(&self) -> bool {
+            self.vectored
+        }
+    }
+
+    #[tokio::test]
+    async fn flush_shutdown_and_vectored_writes_reach_the_inner_stream() {
+        let mut guarded = GuardedIo::new(Spy {
+            vectored: true,
+            ..Spy::default()
+        });
+        assert!(guarded.is_write_vectored());
+        guarded.flush().await.unwrap();
+        guarded.shutdown().await.unwrap();
+        assert_eq!((guarded.inner.flushed, guarded.inner.shut), (1, 1));
+        assert!(!GuardedIo::new(Spy::default()).is_write_vectored());
+    }
+
+    #[cfg(feature = "poem")]
+    #[tokio::test]
+    async fn the_poem_acceptor_reports_the_address_it_listens_on() {
+        use poem::listener::{Acceptor, Listener, TcpListener};
+        let inner = TcpListener::bind("127.0.0.1:0")
+            .into_acceptor()
+            .await
+            .unwrap();
+        let expected = inner.local_addr().len();
+        let guarded = poem_acceptor::GuardedPoemAcceptor(inner);
+        let got = guarded.local_addr();
+        assert_eq!(expected, 1);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].0.as_socket_addr().is_some_and(|a| a.port() != 0));
+    }
+
+    #[cfg(feature = "salvo")]
+    #[tokio::test]
+    async fn the_salvo_acceptor_reports_its_holdings() {
+        use salvo_core::conn::{Acceptor, Listener, TcpListener};
+        let inner = TcpListener::new("127.0.0.1:0").bind().await;
+        assert_eq!(inner.holdings().len(), 1);
+        let guarded = salvo_acceptor::GuardedSalvoAcceptor(inner);
+        assert_eq!(guarded.holdings().len(), 1);
+    }
+
     #[tokio::test]
     async fn the_whole_preface_in_one_segment_is_refused_and_none_of_it_is_passed_on() {
         let (got, end) = read_all(&[FULL_PREFACE]).await;

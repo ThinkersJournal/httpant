@@ -504,4 +504,52 @@ mod tests {
         assert_eq!(Limits::unlimited().header_read_timeout, Duration::ZERO);
         assert_eq!(d.write_idle_timeout, Duration::ZERO);
     }
+
+    #[test]
+    fn every_builder_sets_its_own_field() {
+        // `cargo mutants` (docs/MUTATION.md): a builder that ignored its argument was not caught by any test in this crate.
+        let l = Limits::unlimited()
+            .body_read_timeout(Duration::from_secs(7))
+            .max_connections(3)
+            .header_read_timeout(Duration::from_secs(11))
+            .write_idle_timeout(Duration::from_secs(13));
+        assert_eq!(l.body_read_timeout, Duration::from_secs(7));
+        assert_eq!(l.max_connections, 3);
+        assert_eq!(l.header_read_timeout, Duration::from_secs(11));
+        assert_eq!(l.write_idle_timeout, Duration::from_secs(13));
+    }
+
+    #[tokio::test]
+    async fn many_small_chunks_still_add_up_to_the_limit() {
+        use http_body_util::StreamBody;
+        // One byte per chunk against a limit of 10: the count must go down by each chunk's length, not scale with it.
+        let frames: Vec<Result<Frame<Bytes>, Infallible>> = (0..11)
+            .map(|_| Ok(Frame::data(Bytes::from_static(b"x"))))
+            .collect();
+        let req = http::Request::builder()
+            .method("POST")
+            .uri("/")
+            .body(Body::new(StreamBody::new(futures_util::stream::iter(
+                frames,
+            ))))
+            .unwrap();
+        let (status, body) = status_of(Limits::default().max_body_bytes(10), req).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    }
+
+    #[test]
+    fn a_capped_body_reports_what_the_inner_body_reports() {
+        use http_body::Body as _;
+        let capped = |inner: Body| CappedBody {
+            inner,
+            remaining: 100,
+            limit: 100,
+        };
+        let empty = capped(Body::from_bytes(Vec::<u8>::new()));
+        assert!(empty.is_end_stream());
+        assert_eq!(empty.size_hint().exact(), Some(0));
+        let five = capped(Body::from_bytes(vec![0u8; 5]));
+        assert!(!five.is_end_stream());
+        assert_eq!(five.size_hint().exact(), Some(5));
+    }
 }
