@@ -373,7 +373,8 @@ mod tests {
     #[tokio::test]
     async fn the_handler_sees_the_real_end_of_stream_and_size() {
         use std::sync::Mutex as M;
-        let seen: Arc<M<Vec<(bool, Option<u64>)>>> = Arc::new(M::new(Vec::new()));
+        type Seen = Vec<(bool, Option<u64>)>;
+        let seen: Arc<M<Seen>> = Arc::new(M::new(Vec::new()));
         let log = Arc::clone(&seen);
         let svc = BoxService::new(tower::service_fn(move |req: Request| {
             let log = Arc::clone(&log);
@@ -394,8 +395,8 @@ mod tests {
                 .unwrap_or_else(|e| match e {});
         }
         let seen = seen.lock().unwrap().clone();
-        assert_eq!(seen[0].0, true, "an empty body is at its end");
-        assert_eq!(seen[1].0, false, "a body with chunks left is not");
+        assert!(seen[0].0, "an empty body is at its end");
+        assert!(!seen[1].0, "a body with chunks left is not");
     }
 
     /// A handler that has read the body to its end sees the end of the stream.
