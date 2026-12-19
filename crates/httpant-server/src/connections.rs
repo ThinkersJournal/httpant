@@ -325,6 +325,97 @@ mod tests {
         assert!(third.is_ok(), "a slot came back when a connection closed");
     }
 
+    /// An inner stream that counts what the slot holder asks of it.
+    #[cfg(any(feature = "axum", feature = "poem", feature = "salvo"))]
+    #[derive(Default)]
+    struct Spy {
+        flushed: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        shut: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        vectored: bool,
+    }
+
+    #[cfg(any(feature = "axum", feature = "poem", feature = "salvo"))]
+    impl tokio::io::AsyncWrite for Spy {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.flushed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.shut.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn is_write_vectored(&self) -> bool {
+            self.vectored
+        }
+    }
+
+    #[cfg(any(feature = "axum", feature = "poem", feature = "salvo"))]
+    #[tokio::test]
+    async fn a_held_connection_passes_flush_shutdown_and_vectored_to_its_stream() {
+        use tokio::io::{AsyncWrite, AsyncWriteExt};
+        let gate = ConnectionGate::new(2).expect("gate");
+        let spy = Spy {
+            vectored: true,
+            ..Spy::default()
+        };
+        let (flushed, shut) = (spy.flushed.clone(), spy.shut.clone());
+        let mut held = Held::new(spy, gate.admit().await);
+        assert!(held.is_write_vectored());
+        held.flush().await.unwrap();
+        held.shutdown().await.unwrap();
+        use std::sync::atomic::Ordering::SeqCst;
+        assert_eq!((flushed.load(SeqCst), shut.load(SeqCst)), (1, 1));
+        let off = Held::new(Spy::default(), gate.admit().await);
+        assert!(!off.is_write_vectored());
+    }
+
+    #[cfg(feature = "poem")]
+    #[tokio::test]
+    async fn the_gated_poem_acceptor_reports_the_address_it_listens_on() {
+        use poem::listener::{Acceptor, Listener, TcpListener};
+        let inner = TcpListener::bind("127.0.0.1:0")
+            .into_acceptor()
+            .await
+            .unwrap();
+        assert_eq!(inner.local_addr().len(), 1);
+        let gated = GatedPoemAcceptor {
+            inner,
+            gate: ConnectionGate::new(1).expect("gate"),
+            events: crate::events::Events::default(),
+        };
+        let got = gated.local_addr();
+        assert_eq!(got.len(), 1);
+        assert!(got[0].0.as_socket_addr().is_some_and(|a| a.port() != 0));
+    }
+
+    #[cfg(feature = "salvo")]
+    #[tokio::test]
+    async fn the_gated_salvo_acceptor_reports_its_holdings() {
+        use salvo_core::conn::{Acceptor, Listener, TcpListener};
+        let inner = TcpListener::new("127.0.0.1:0").bind().await;
+        assert_eq!(inner.holdings().len(), 1);
+        let gated = GatedSalvoAcceptor {
+            inner,
+            gate: ConnectionGate::new(1).expect("gate"),
+            events: crate::events::Events::default(),
+        };
+        assert_eq!(gated.holdings().len(), 1);
+    }
+
     #[tokio::test]
     async fn zero_is_no_limit() {
         let gate = ConnectionGate::new(0).expect("gate");

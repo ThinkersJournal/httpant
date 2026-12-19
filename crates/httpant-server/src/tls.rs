@@ -456,3 +456,34 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnything {
         self.0.signature_verification_algorithms.supported_schemes()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Failing;
+
+    impl CertSource for Failing {
+        fn cert_for<'a>(
+            &'a self,
+            _server_name: Option<&'a str>,
+        ) -> BoxFuture<'a, std::result::Result<Option<Arc<ServerCert>>, CertSourceError>> {
+            Box::pin(async { Err(CertSourceError("no disk".into())) })
+        }
+    }
+
+    #[test]
+    fn a_source_error_says_what_failed() {
+        assert_eq!(
+            CertSourceError("no disk".into()).to_string(),
+            "certificate source failed: no disk"
+        );
+    }
+
+    #[test]
+    fn the_acceptor_debug_names_the_type_and_the_timeout() {
+        let shown = format!("{:?}", TlsAcceptor::new(Failing));
+        assert!(shown.contains("TlsAcceptor"), "{shown}");
+        assert!(shown.contains("handshake_timeout"), "{shown}");
+    }
+}
