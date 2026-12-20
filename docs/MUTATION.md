@@ -76,16 +76,18 @@ conformance crate, which these runs do not execute. A first run without `--featu
 | File | Mutants | Before (main's tests) | After (this change's tests) |
 |---|---|---|---|
 | `hyper_adapter.rs` | 53 | 24 missed, 6 caught, 23 unviable | 6 missed, 24 caught, 23 unviable |
-| `lib.rs` | 110 | 47 missed, 45 caught, 16 unviable, 2 timeouts | run queued, no counts |
-| `guard.rs` | 106 | 12 missed, 83 caught, 11 unviable | run queued, no counts |
-| `proxy.rs` | 58 | 7 missed, 43 caught, 1 timeout, 7 unviable | run queued, no counts (tests written for the 5 non-equivalent misses, rerun queued, kill unconfirmed) |
+| `lib.rs` | 110 | 47 missed, 45 caught, 16 unviable, 2 timeouts | 3 missed, 89 caught, 16 unviable, 2 timeouts |
+| `guard.rs` | 106 | 12 missed, 83 caught, 11 unviable | 2 missed, 93 caught, 11 unviable |
+| `proxy.rs` | 58 | 7 missed, 43 caught, 1 timeout, 7 unviable | 2 missed, 48 caught, 1 timeout, 7 unviable |
 
 (The "before" runs of `guard.rs` and `proxy.rs` were started after the `hyper_adapter.rs` and `lib.rs` tests had been added to the tree;
 neither file's tests changed, so this does not move their numbers.)
 
-`proxy.rs` misses: tests are written for the `ProxyError` `Display` and `source`, the `ProxyTarget` `Debug`, `Routed::poll_ready` and the `!=` in `Routed::call` (a plain `http://` address with a proxy set). They pass on unmutated code; **tests written, rerun queued, kill unconfirmed**. The `percent_decode` `+=` to `*=` timeout (the index never advances, so the loop never ends) is covered by the new decode test, kill unconfirmed too. Two are equivalent and stay:
+`proxy.rs`, rerun with the new tests: the `ProxyError` `Display` and `source`, the `ProxyTarget` `Debug`, `Routed::poll_ready` and the `!=` in `Routed::call` (a plain `http://` address with a proxy set) are now caught. The `percent_decode` `+=` to `*=` mutant is still a **timeout** (the index never advances, so the loop never ends), not a failed assertion. Two are missed and equivalent:
 - `base64` line 142, `|` to `^`: the three bytes are shifted to different bit positions, so no bit is set in two operands and `|` and `^` give the same number.
 - `base64` line 143, same reason.
+
+Still missed after the new tests, by name, all judged equivalent or unobservable in the notes below: `lib.rs` line 75 (`Client::builder` -> `Default::default()`), 506 (`uri.authority().is_some()` guard -> `true`) and 528 (`>` to `>=` in `remove_dot_segments`); `guard.rs` line 77 (`||` to `&&` in `private_v6`) and 188 (`is_private(..)` guard -> `true`). The two `lib.rs` timeouts (`ClientBuilder::read_timeout`, `ClientBuilder::build` -> `Default::default()`) are unchanged.
 
 **Tests added** for `hyper_adapter.rs`: `the_adapter_says_its_id_and_what_it_can_do`,
 `a_proxy_with_the_private_guard_needs_the_caller_to_say_what_the_guard_judges`, `an_https_url_is_tried_when_https_is_compiled_in`,
