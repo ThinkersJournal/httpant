@@ -1014,4 +1014,470 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, Error::Request(_)), "{err}");
     }
+
+    #[test]
+    fn the_builder_setters_each_store_their_value_and_build_carries_them_to_the_client() {
+        let builder = Client::builder()
+            .connect_timeout(Duration::from_millis(1234))
+            .timeout(Duration::from_millis(2345))
+            .follow_redirects(7)
+            .read_timeout(Duration::from_millis(3456))
+            .root_store(RootStore::Both)
+            .proxy("http://127.0.0.1:3128")
+            .guard_judges_proxy(true);
+        assert_eq!(
+            builder.settings.connect_timeout,
+            Duration::from_millis(1234)
+        );
+        assert_eq!(builder.timeout, Duration::from_millis(2345));
+        assert_eq!(builder.max_redirects, 7);
+        assert_eq!(builder.settings.read_timeout, Duration::from_millis(3456));
+        assert_eq!(builder.settings.root_store, RootStore::Both);
+        assert_eq!(
+            builder.settings.proxy.as_deref(),
+            Some("http://127.0.0.1:3128")
+        );
+        assert!(builder.settings.guard_judges_proxy);
+        // The defaults differ from every value above, and `Client::builder` starts from them.
+        let fresh = Client::builder();
+        assert_eq!(fresh.timeout, DEFAULT_TIMEOUT);
+        assert_eq!(fresh.max_redirects, 0);
+        assert_eq!(fresh.settings.connect_timeout, DEFAULT_CONNECT_TIMEOUT);
+        assert_eq!(fresh.settings.read_timeout, DEFAULT_READ_TIMEOUT);
+        assert_eq!(fresh.settings.root_store, RootStore::Bundled);
+        assert!(fresh.settings.proxy.is_none() && !fresh.settings.guard_judges_proxy);
+
+        let client = Client::builder()
+            .timeout(Duration::from_millis(2345))
+            .follow_redirects(7)
+            .build()
+            .unwrap();
+        assert_eq!(client.timeout, Duration::from_millis(2345));
+        assert_eq!(client.max_redirects, 7);
+        assert_eq!(client.adapter_id(), "hyper");
+        assert_eq!(Client::new().adapter_id(), "hyper");
+        assert_eq!(Client::new().max_redirects, 0);
+    }
+
+    #[test]
+    fn the_hyper_adapter_id_is_accepted_and_names_itself() {
+        let client = Client::with_adapter("hyper").expect("hyper is a known id");
+        assert_eq!(client.adapter_id(), "hyper");
+        assert_eq!(client.timeout, DEFAULT_TIMEOUT);
+    }
+
+    #[test]
+    fn only_authorization_proxy_authorization_and_cookie_are_secret_headers() {
+        for secret in ["authorization", "proxy-authorization", "cookie"] {
+            let name = HeaderName::from_bytes(secret.as_bytes()).unwrap();
+            assert!(
+                is_secret_header(&name),
+                "a secret header was not recognised"
+            );
+        }
+        for plain in ["x-plain", "content-type", "host", "set-cookie"] {
+            let name = HeaderName::from_bytes(plain.as_bytes()).unwrap();
+            assert!(
+                !is_secret_header(&name),
+                "a plain header was taken for a secret"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_payload_is_sent_as_often_as_bytes_allow_and_a_stream_once() {
+        let mut empty = Payload::Empty;
+        let mut bytes = Payload::Bytes(Bytes::from_static(b"payload"));
+        let mut stream = Payload::Stream(Some(Body::from_bytes("streamed")));
+        assert!(empty.replayable() && bytes.replayable() && !stream.replayable());
+        for _ in 0..2 {
+            let got = empty.take_for_send().unwrap().bytes(64).await.unwrap();
+            assert!(got.is_empty());
+            let got = bytes.take_for_send().unwrap().bytes(64).await.unwrap();
+            assert_eq!(&got[..], b"payload");
+        }
+        let got = stream.take_for_send().unwrap().bytes(64).await.unwrap();
+        assert_eq!(&got[..], b"streamed");
+        assert!(stream.take_for_send().is_none(), "a stream goes out once");
+        assert!(Payload::Stream(None).take_for_send().is_none());
+    }
+
+    #[test]
+    fn a_url_needs_both_a_scheme_and_a_host() {
+        // `host:port` parses as a bare authority: a host with no scheme must still be refused.
+        for bad in ["example.com:80", "", "/x", "no-scheme"] {
+            assert!(
+                matches!(parse_url(bad), Err(Error::InvalidUrl { .. })),
+                "{bad:?}"
+            );
+        }
+        let ok = parse_url("http://example.com:80/x").unwrap();
+        assert_eq!(ok.host(), Some("example.com"));
+    }
+
+    #[tokio::test]
+    async fn a_response_hands_over_its_body_as_a_stream_or_as_bytes() {
+        let response = || ClientResponse {
+            inner: Response::new(Body::from_bytes("the body")),
+        };
+        let streamed = response().into_body().bytes(64).await.unwrap();
+        assert_eq!(&streamed[..], b"the body");
+        assert_eq!(&response().bytes().await.unwrap()[..], b"the body");
+        assert_eq!(response().text().await.unwrap(), "the body");
+    }
+
+    /// One request as the scripted adapter saw it.
+    struct Seen {
+        method: Method,
+        uri: String,
+        headers: HeaderMap,
+        body: Bytes,
+    }
+
+    type Log = Arc<std::sync::Mutex<Vec<Seen>>>;
+    type Reply = Box<dyn Fn(usize, &str) -> (u16, Option<String>) + Send + Sync>;
+
+    /// An adapter that answers from `reply(index, uri)` with `(status, Location)` and records what it was sent, so redirect rules can be
+    /// checked on any scheme and host with no network. It fails the test if a runaway redirect loop sends more than 12 requests.
+    struct Scripted {
+        log: Log,
+        reply: Reply,
+    }
+
+    impl ClientAdapter for Scripted {
+        fn id(&self) -> &'static str {
+            "scripted"
+        }
+
+        fn capabilities(&self) -> httpant_core::ClientCapabilities {
+            httpant_core::ClientCapabilities::default()
+        }
+
+        fn send(&self, req: Request) -> httpant_core::BoxFuture<'_, Result<Response>> {
+            Box::pin(async move {
+                let (parts, body) = req.into_parts();
+                let body = body.bytes(1 << 20).await?;
+                let uri = parts.uri.to_string();
+                let index = {
+                    let mut log = self.log.lock().unwrap();
+                    log.push(Seen {
+                        method: parts.method,
+                        uri: uri.clone(),
+                        headers: parts.headers,
+                        body,
+                    });
+                    log.len() - 1
+                };
+                assert!(index < 12, "a redirect loop ran away");
+                let (status, location) = (self.reply)(index, &uri);
+                let mut res = Response::new(Body::from_bytes("final"));
+                *res.status_mut() = StatusCode::from_u16(status).unwrap();
+                if let Some(location) = location {
+                    res.headers_mut()
+                        .insert(LOCATION, HeaderValue::from_str(&location).unwrap());
+                }
+                Ok(res)
+            })
+        }
+    }
+
+    fn scripted(
+        reply: impl Fn(usize, &str) -> (u16, Option<String>) + Send + Sync + 'static,
+    ) -> (Client, Log) {
+        let log = Log::default();
+        let adapter = Scripted {
+            log: Arc::clone(&log),
+            reply: Box::new(reply),
+        };
+        (Client::with_adapter_impl(adapter), log)
+    }
+
+    /// A client whose first answer is `status` with `Location: location` and every later one is `200`.
+    fn redirect_once(status: u16, location: &'static str) -> (Client, Log) {
+        scripted(move |i, _| {
+            if i == 0 {
+                (status, Some(location.to_owned()))
+            } else {
+                (200, None)
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn exactly_the_five_redirect_statuses_with_a_location_are_followed() {
+        for status in [301, 302, 303, 307, 308] {
+            let (client, log) = redirect_once(status, "/next");
+            let res = client
+                .get("http://a.example/start")
+                .follow_redirects(3)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status().as_u16(), 200, "{status}");
+            let log = log.lock().unwrap();
+            assert_eq!(log.len(), 2, "{status}");
+            assert_eq!(log[1].uri, "http://a.example/next", "{status}");
+        }
+        // Not redirects, even with a Location: handed back after a single request.
+        for status in [200, 201, 300, 304, 305, 404] {
+            let (client, log) = redirect_once(status, "/next");
+            let res = client
+                .get("http://a.example/start")
+                .follow_redirects(3)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status().as_u16(), status);
+            assert_eq!(log.lock().unwrap().len(), 1, "{status}");
+        }
+        // A client built with a limit follows too, and a limit of 0 hands the redirect back.
+        let (client, log) = redirect_once(302, "/next");
+        let res = client.get("http://a.example/start").send().await.unwrap();
+        assert_eq!(res.status().as_u16(), 302);
+        assert_eq!(log.lock().unwrap().len(), 1);
+        // A redirect without a usable Location is handed back too.
+        let (client, log) = scripted(|_, _| (302, None));
+        let res = client
+            .get("http://a.example/start")
+            .follow_redirects(3)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status().as_u16(), 302);
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    /// What the server saw of one request: the method, the body bytes, and whether it carried `content-type` or `content-length`.
+    type SeenRequest = (Method, Bytes, bool);
+
+    /// Send `method` with an optional body (`Some(true)` streamed) to a server that redirects once with `status`; the requests it saw.
+    async fn through_one_redirect(
+        method: Method,
+        status: u16,
+        body: Option<bool>,
+    ) -> (u16, Vec<SeenRequest>) {
+        let (client, log) = redirect_once(status, "/next");
+        let mut request = client
+            .request(method, "http://a.example/start")
+            .header("content-type", "text/plain")
+            .header("content-length", "7")
+            .follow_redirects(3);
+        match body {
+            Some(false) => request = request.body("payload"),
+            Some(true) => request = request.body_stream(Body::from_bytes("payload")),
+            None => {}
+        }
+        let res = request.send().await.unwrap();
+        let log = log.lock().unwrap();
+        let seen = log
+            .iter()
+            .map(|s| {
+                (
+                    s.method.clone(),
+                    s.body.clone(),
+                    s.headers.contains_key(CONTENT_TYPE) || s.headers.contains_key(CONTENT_LENGTH),
+                )
+            })
+            .collect();
+        (res.status().as_u16(), seen)
+    }
+
+    #[tokio::test]
+    async fn a_redirect_changes_the_method_and_drops_the_body_only_where_the_rules_say() {
+        let payload = Bytes::from_static(b"payload");
+        // 303 always, and 301/302 after a POST, become a GET with no body and no entity headers.
+        for (method, status) in [
+            (Method::POST, 303),
+            (Method::POST, 301),
+            (Method::POST, 302),
+            (Method::PUT, 303),
+        ] {
+            for streamed in [false, true] {
+                let (code, seen) =
+                    through_one_redirect(method.clone(), status, Some(streamed)).await;
+                assert_eq!(code, 200, "{method} {status} {streamed}");
+                assert_eq!(seen.len(), 2, "{method} {status} {streamed}");
+                assert_eq!(seen[0], (method.clone(), payload.clone(), true));
+                assert_eq!(
+                    seen[1],
+                    (Method::GET, Bytes::new(), false),
+                    "{method} {status}"
+                );
+            }
+        }
+        // A HEAD stays a HEAD through a 303; a GET stays a GET.
+        let (_, seen) = through_one_redirect(Method::HEAD, 303, None).await;
+        assert_eq!(seen[1].0, Method::HEAD);
+        let (_, seen) = through_one_redirect(Method::GET, 302, None).await;
+        assert_eq!(seen[1].0, Method::GET);
+        // 307/308 (and 301/302 for a method other than POST) keep the method, the body and the entity headers.
+        for (method, status) in [
+            (Method::POST, 307),
+            (Method::POST, 308),
+            (Method::PUT, 307),
+            (Method::PUT, 301),
+            (Method::PUT, 302),
+            (Method::DELETE, 308),
+        ] {
+            let (code, seen) = through_one_redirect(method.clone(), status, Some(false)).await;
+            assert_eq!(code, 200, "{method} {status}");
+            assert_eq!(seen.len(), 2, "{method} {status}");
+            assert_eq!(
+                seen[1],
+                (method.clone(), payload.clone(), true),
+                "{method} {status}"
+            );
+        }
+        // A streamed body cannot be sent again, so a 307/308 (or a 301/302 that keeps the method) is handed back unfollowed.
+        for (method, status) in [(Method::POST, 307), (Method::POST, 308), (Method::PUT, 302)] {
+            let (code, seen) = through_one_redirect(method.clone(), status, Some(true)).await;
+            assert_eq!(code, status, "{method} {status}");
+            assert_eq!(seen.len(), 1, "{method} {status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn secret_headers_follow_a_redirect_only_to_the_same_origin() {
+        let send_to = |location: &'static str| async move {
+            let (client, log) = redirect_once(302, location);
+            client
+                .get("http://a.example:8080/start")
+                .bearer("tok")
+                .header("cookie", "c=1")
+                .header("proxy-authorization", "Basic eA==")
+                .header("host", "a.example")
+                .header("x-plain", "kept")
+                .follow_redirects(3)
+                .send()
+                .await
+                .unwrap();
+            let log = log.lock().unwrap();
+            assert_eq!(log.len(), 2, "{location}");
+            assert_eq!(log[0].headers.len(), 5);
+            log[1].headers.clone()
+        };
+        for same in [
+            "/rel",
+            "http://a.example:8080/abs",
+            "http://A.EXAMPLE:8080/abs",
+            "//a.example:8080/abs",
+        ] {
+            let kept = send_to(same).await;
+            assert_eq!(kept.len(), 5, "{same}");
+            assert!(kept[AUTHORIZATION].is_sensitive(), "{same}");
+        }
+        for elsewhere in [
+            "http://b.example:8080/abs",
+            "http://a.example:9090/abs",
+            "http://a.example/abs",
+            "https://a.example:8080/abs",
+        ] {
+            let kept = send_to(elsewhere).await;
+            assert_eq!(kept.len(), 1, "{elsewhere}: {kept:?}");
+            assert_eq!(kept["x-plain"], "kept");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_from_https_to_http_is_refused_and_every_other_pair_is_followed() {
+        for (from, to, refused) in [
+            ("https://a.example/s", "http://a.example/n", true),
+            ("https://a.example/s", "//b.example/n", false),
+            ("https://a.example/s", "https://b.example/n", false),
+            ("https://a.example/s", "/n", false),
+            ("http://a.example/s", "https://a.example/n", false),
+            ("http://a.example/s", "http://b.example/n", false),
+        ] {
+            let (client, log) = redirect_once(301, to);
+            let result = client.get(from).follow_redirects(2).send().await;
+            if refused {
+                let err = result.expect_err("https to http is refused");
+                assert!(matches!(err, Error::Redirect(_)), "{err}");
+                assert!(err.to_string().contains("https to http"), "{err}");
+                assert_eq!(log.lock().unwrap().len(), 1);
+            } else {
+                assert_eq!(result.unwrap().status().as_u16(), 200, "{from} -> {to}");
+                assert_eq!(log.lock().unwrap().len(), 2, "{from} -> {to}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn more_redirects_than_the_limit_is_an_error_and_exactly_the_limit_is_not() {
+        let chain = |hops: usize| {
+            scripted(move |i, _| {
+                if i < hops {
+                    (302, Some(format!("/hop{}", i + 1)))
+                } else {
+                    (200, None)
+                }
+            })
+        };
+        let (client, log) = chain(2);
+        let res = client
+            .get("http://a.example/hop0")
+            .follow_redirects(2)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status().as_u16(), 200);
+        assert_eq!(log.lock().unwrap().len(), 3);
+
+        let (client, log) = chain(3);
+        let err = client
+            .get("http://a.example/hop0")
+            .follow_redirects(2)
+            .send()
+            .await
+            .expect_err("three redirects exceed a limit of two");
+        assert!(matches!(err, Error::Redirect(_)), "{err}");
+        assert!(err.to_string().contains("more than 2 redirects"), "{err}");
+        assert_eq!(
+            log.lock().unwrap().len(),
+            3,
+            "the third redirect is not followed"
+        );
+
+        // A server that redirects forever, with a client-wide limit of 3.
+        let log = Log::default();
+        let log_adapter = Scripted {
+            log: Arc::clone(&log),
+            reply: Box::new(|_, _| (307, Some("/again".to_owned()))),
+        };
+        let mut client = Client::with_adapter_impl(log_adapter);
+        client.max_redirects = 3;
+        let err = client.get("http://a.example/x").send().await.err().unwrap();
+        assert!(err.to_string().contains("more than 3 redirects"), "{err}");
+        assert_eq!(log.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_location_is_resolved_with_dot_segments_scheme_characters_and_named_reasons() {
+        let base: Uri = "http://a.example/x/y/z".parse().unwrap();
+        for (location, expected) in [
+            ("/a/b/.", "http://a.example/a/b/"),
+            ("/a/b/..", "http://a.example/a/"),
+            ("/a/b/../..", "http://a.example/"),
+            ("/a/b/./c", "http://a.example/a/b/c"),
+            ("/../../a", "http://a.example/a"),
+            (".", "http://a.example/x/y/"),
+            ("..", "http://a.example/x/"),
+            ("./k?q=1", "http://a.example/x/y/k?q=1"),
+            ("HTTP://b.example/p", "http://b.example/p"),
+        ] {
+            let got = resolve_location(&base, location).unwrap();
+            assert_eq!(got.to_string(), expected, "{location}");
+        }
+        // A scheme may hold letters, digits, `+`, `-` and `.`; one that does is judged on what it is, anything else is not a URL.
+        for scheme in ["ftp", "a+b", "a-b", "a.b", "s3", "x+-.y"] {
+            let err = resolve_location(&base, &format!("{scheme}://h/p")).unwrap_err();
+            assert_eq!(err, "names a scheme this client does not use", "{scheme}");
+        }
+        for bad in ["://h/p", "a b://h/p", "a_b://h/p", "(x)://h/p"] {
+            let err = resolve_location(&base, bad).unwrap_err();
+            assert_eq!(err, "is not a usable URL", "{bad}");
+        }
+        assert_eq!(resolve_location(&base, "").unwrap_err(), "is empty");
+        assert!(resolve_location(&base, "http:///x").is_err());
+    }
 }

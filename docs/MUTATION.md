@@ -68,7 +68,46 @@ the salvo acceptor's `holdings`. Now: `a_held_connection_passes_flush_shutdown_a
   and recursing (a hypothesis, not read from a stack); the second reports one byte written for any buffer, so `write_all` never ends. A hang
   fails a test run, so they are counted as noticed, but no assertion names them.
 
+## `httpant-client` (measured 2026-12-19/20, `--features https`)
+
+The client had no unit tests for `hyper_adapter.rs` and few for the redirect path in `lib.rs`; its behaviour is mostly checked by the
+conformance crate, which these runs do not execute. A first run without `--features https` is not a result for the same reason as above.
+
+| File | Mutants | Before (main's tests) | After (this change's tests) |
+|---|---|---|---|
+| `hyper_adapter.rs` | 53 | 24 missed, 6 caught, 23 unviable | 6 missed, 24 caught, 23 unviable |
+| `lib.rs` | 110 | 47 missed, 45 caught, 16 unviable, 2 timeouts | run queued, no counts |
+| `guard.rs` | 106 | 12 missed, 83 caught, 11 unviable | run queued, no counts |
+| `proxy.rs` | 58 | run queued, no counts | run queued, no counts |
+
+(The "before" runs of `guard.rs` and `proxy.rs` were started after the `hyper_adapter.rs` and `lib.rs` tests had been added to the tree;
+neither file's tests changed, so this does not move their numbers. `proxy.rs` has not produced a number at all.)
+
+**Tests added** for `hyper_adapter.rs`: `the_adapter_says_its_id_and_what_it_can_do`,
+`a_proxy_with_the_private_guard_needs_the_caller_to_say_what_the_guard_judges`, `an_https_url_is_tried_when_https_is_compiled_in`,
+`an_error_chain_is_written_outer_first_with_colons`, `the_idle_timeout_says_how_long_and_what_to_do`,
+`the_quiet_clock_restarts_with_each_frame`, `the_idle_wrapper_reports_the_end_and_size_of_the_body_under_it`, the `https` module
+(`an_added_root_is_accepted_and_one_without_a_certificate_is_not`, `the_platform_store_is_read_for_os_and_both`,
+`only_a_rustls_error_is_described`) and `without_https_what_needs_it_is_refused_by_name`.
+
+**Still missed in `hyper_adapter.rs`, six, by name** (counted on the `--features https` run):
+- `from_settings` line 132 (`delete !`) and 137 (`!=` to `==`) and `tls::describe` line 413 (`Some(String::new())`, `Some("xyzzy".into())`):
+  these lines exist only without the `https` feature, so the run with it on cannot reach them. `without_https_what_needs_it_is_refused_by_name`
+  now tests them; that test passes (2 of 2 in a default-feature run). Not re-run through cargo-mutants.
+- `tls::client_config` line 364 (`store != RootStore::Os` to `==`) and 367 (`store != RootStore::Bundled` to `==`): the bundled set is added
+  to, and the platform set read into, a `rustls::ClientConfig` that does not say which roots it holds, and on a machine with a platform store
+  both choices build. Not observable without a handshake against a server certified by one set and not the other.
+
+**Tests written, not yet re-run through cargo-mutants:** thirteen in `lib.rs` (builder setters, secret headers, replayable bodies, the
+redirect rules, `Location` resolution, `into_body`/`bytes`) and two in `guard.rs` (the address ranges next to the private ones,
+`PrivateAddress`'s text, `poll_ready` of both guards). Four `lib.rs` mutants were judged equivalent or unobservable and have no test:
+`Client::builder` (line 75, the body is `ClientBuilder::default()`), line 482 (`||` to `&&`, the `Uri` parse rejects the same input),
+line 528 (`>` to `>=`, the popped empty segment is added back) and line 506 (a match guard that needs a scheme without an authority, which
+does not parse); and one `guard.rs` mutant: `GuardConnector::call` line 188 (match guard forced to `true`), which needs a connection that
+really reaches a public address. Also `guard.rs` line 77 (`||` to `&&` between `is_unspecified` and `is_loopback`) is equivalent: `::` and
+`::1` are caught by the next clause.
+
 ### Not run yet
 
-`edge.rs` (31), `lib.rs` (44), `salvo_adapter.rs` (39), `httpant-core/src/router.rs` (75), and `httpant-client` (327). The largest risk
-first would be the client request path and connect retries, then `router.rs`. One file per run, `-j 1`, as above.
+`edge.rs` (31), `lib.rs` (44), `salvo_adapter.rs` (39) in `httpant-server`, and `httpant-core/src/router.rs` (75). One file per run,
+`-j 1`, as above. Their counts, and the `httpant-client` re-runs marked "run queued", go in the next PR.

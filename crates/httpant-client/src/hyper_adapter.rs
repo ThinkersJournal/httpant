@@ -413,3 +413,219 @@ mod tls {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_adapter_says_its_id_and_what_it_can_do() {
+        let a = HyperClientAdapter::new();
+        assert_eq!(a.id(), "hyper");
+        let c = a.capabilities();
+        assert_eq!(c.streaming_request_bodies, Support::Yes);
+        assert_eq!(c.streaming_response_bodies, Support::Yes);
+        assert_eq!(c.connection_reuse, Support::Yes);
+        assert_eq!(c.follows_redirects, Support::No);
+        let tls = if cfg!(feature = "https") {
+            Support::Yes
+        } else {
+            Support::No
+        };
+        assert_eq!(c.tls, tls);
+    }
+
+    #[cfg(feature = "https")]
+    #[test]
+    fn a_proxy_with_the_private_guard_needs_the_caller_to_say_what_the_guard_judges() {
+        let with = |refuse_private: bool, guard_judges_proxy: bool| {
+            HyperClientAdapter::from_settings(&Settings {
+                refuse_private,
+                guard_judges_proxy,
+                proxy: Some("http://127.0.0.1:3128".to_owned()),
+                ..Settings::default()
+            })
+        };
+        assert!(with(false, false).is_ok(), "no guard, no conflict");
+        assert!(matches!(with(true, false), Err(Error::Proxy(_))));
+        assert!(with(true, true).is_ok(), "the caller said what they mean");
+        assert!(with(false, true).is_ok());
+    }
+
+    #[cfg(feature = "https")]
+    #[tokio::test]
+    async fn an_https_url_is_tried_when_https_is_compiled_in() {
+        let req = httpant_core::http::Request::builder()
+            .uri("https://127.0.0.1:1/")
+            .body(Body::empty())
+            .expect("request");
+        let err = HyperClientAdapter::new().send(req).await.unwrap_err();
+        assert!(
+            !matches!(err, Error::SchemeNotCompiledIn { .. }),
+            "https is compiled in, so the failure is the connection: {err}"
+        );
+    }
+
+    #[test]
+    fn an_error_chain_is_written_outer_first_with_colons() {
+        #[derive(Debug)]
+        struct Outer(std::io::Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("outer")
+            }
+        }
+        impl StdError for Outer {
+            fn source(&self) -> Option<&(dyn StdError + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let e = Outer(std::io::Error::other("inner"));
+        assert_eq!(chain(&e), "outer: inner");
+        assert_eq!(Chain("text".to_owned()).to_string(), "text");
+    }
+
+    #[test]
+    fn the_idle_timeout_says_how_long_and_what_to_do() {
+        let shown = IdleTimeout(Duration::from_secs(3)).to_string();
+        assert!(shown.contains("3s"), "{shown}");
+        assert!(shown.contains("raise the read timeout"), "{shown}");
+    }
+
+    /// A body that gives one frame, then waits for ever, and reports what it is told to about its end and size.
+    struct OneThenQuiet {
+        sent: bool,
+        end: bool,
+        exact: u64,
+    }
+
+    impl HttpBody for OneThenQuiet {
+        type Data = Bytes;
+        type Error = BoxError;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Option<std::result::Result<Frame<Bytes>, BoxError>>> {
+            if self.sent {
+                return Poll::Pending;
+            }
+            self.sent = true;
+            Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"x")))))
+        }
+
+        fn is_end_stream(&self) -> bool {
+            self.end
+        }
+
+        fn size_hint(&self) -> http_body::SizeHint {
+            http_body::SizeHint::with_exact(self.exact)
+        }
+    }
+
+    fn idle(end: bool, exact: u64, limit: Duration) -> IdleBody {
+        IdleBody::new(
+            Body::new(OneThenQuiet {
+                sent: false,
+                end,
+                exact,
+            }),
+            limit,
+        )
+    }
+
+    #[tokio::test]
+    async fn the_quiet_clock_restarts_with_each_frame() {
+        let mut body = idle(false, 1, Duration::from_millis(400));
+        // Let most of the limit pass before the first frame is taken: the clock must restart at the frame, not run on.
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let first = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
+        assert!(first.expect("a frame").is_ok());
+        // 150 ms after the frame is well inside the new limit (400 ms) and past the old one (400 ms from the start): still quiet, not failed.
+        let waited = tokio::time::timeout(
+            Duration::from_millis(150),
+            std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)),
+        )
+        .await;
+        assert!(waited.is_err(), "no error before the new limit");
+        let err = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
+            .await
+            .expect("an item")
+            .unwrap_err();
+        assert!(err.to_string().contains("went quiet"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn the_idle_wrapper_reports_the_end_and_size_of_the_body_under_it() {
+        let ended = idle(true, 7, Duration::from_secs(1));
+        let open = idle(false, 7, Duration::from_secs(1));
+        assert!(ended.is_end_stream());
+        assert!(!open.is_end_stream());
+        assert_eq!(open.size_hint().exact(), Some(7));
+    }
+
+    #[cfg(not(feature = "https"))]
+    #[test]
+    fn without_https_what_needs_it_is_refused_by_name() {
+        let refused = |settings: Settings| match HyperClientAdapter::from_settings(&settings) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("built without the https feature"),
+        };
+        let pem = refused(Settings {
+            extra_roots_pem: vec![b"x".to_vec()],
+            ..Settings::default()
+        });
+        assert!(pem.contains("add_root_pem needs https"), "{pem}");
+        let store = refused(Settings {
+            root_store: RootStore::Os,
+            ..Settings::default()
+        });
+        assert!(store.contains("root_store needs https"), "{store}");
+        let proxy = refused(Settings {
+            proxy: Some("http://127.0.0.1:3128".to_owned()),
+            ..Settings::default()
+        });
+        assert!(proxy.contains("a proxy needs https"), "{proxy}");
+        assert!(HyperClientAdapter::from_settings(&Settings::default()).is_ok());
+        assert_eq!(tls::describe(&std::io::Error::other("x")), None);
+    }
+
+    #[cfg(feature = "https")]
+    mod https {
+        use super::super::tls;
+        use super::*;
+
+        /// A throwaway self-signed CA certificate (its key was not kept); a root is added without its dates being checked.
+        fn pem() -> Vec<u8> {
+            "-----BEGIN CERTIFICATE-----\nMIIBjjCCATWgAwIBAgIUOPlUmOYwIg7824oVPvVNyHVV60EwCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRaHR0cGFudCB0ZXN0IHJvb3QwIBcNMjYxMjE5MTk1NDM4WhgP\nMjEyNjExMjUxOTU0MzhaMBwxGjAYBgNVBAMMEWh0dHBhbnQgdGVzdCByb290MFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEo4Spo8xljG7WgFze7WqgZKBTBEswCXMp\nwiFvmYArwqZbqIOonsYekf7Vr+yalxMrFGRUkOXM5p6M9p1RbSy/qaNTMFEwHQYD\nVR0OBBYEFL29tg32+P7ekTF2OUj4xnVKw7JNMB8GA1UdIwQYMBaAFL29tg32+P7e\nkTF2OUj4xnVKw7JNMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIg\ncoI0MolrXienoWUYSzusU4RoQeL5Ir7anH/k5a79bV8CIF6Aa0NYj7285ARuqI4u\nAhSby/Wjfp+YkoseiI0RODoG\n-----END CERTIFICATE-----\n"
+                .as_bytes()
+                .to_vec()
+        }
+
+        #[test]
+        fn an_added_root_is_accepted_and_one_without_a_certificate_is_not() {
+            assert!(tls::client_config(RootStore::Bundled, &[pem()]).is_ok());
+            let err = tls::client_config(RootStore::Bundled, &[b"not a certificate".to_vec()])
+                .unwrap_err();
+            assert!(err.to_string().contains("holds no certificate"), "{err}");
+            let broken = b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n".to_vec();
+            assert!(tls::client_config(RootStore::Bundled, &[broken]).is_err());
+        }
+
+        #[test]
+        fn the_platform_store_is_read_for_os_and_both() {
+            let usable = !rustls_native_certs::load_native_certs().certs.is_empty();
+            for store in [RootStore::Os, RootStore::Both] {
+                assert_eq!(tls::client_config(store, &[]).is_ok(), usable, "{store:?}");
+            }
+        }
+
+        #[test]
+        fn only_a_rustls_error_is_described() {
+            let e = rustls::Error::HandshakeNotComplete;
+            assert_eq!(tls::describe(&e), Some(e.to_string()));
+            assert!(!e.to_string().is_empty());
+            assert_eq!(tls::describe(&std::io::Error::other("x")), None);
+        }
+    }
+}

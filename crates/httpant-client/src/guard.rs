@@ -408,4 +408,116 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert!(accepted.load(Ordering::SeqCst) > before);
     }
+
+    #[test]
+    fn addresses_next_to_the_private_ranges_are_public() {
+        for public in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "8.0.0.1",
+            "1.64.0.1",
+            "100.0.0.1",
+            "100.63.255.255",
+            "100.128.0.1",
+            "192.0.1.1",
+            "192.0.3.1",
+            "192.1.0.1",
+            "193.0.1.1",
+            "198.51.99.1",
+            "198.51.101.1",
+            "203.0.112.1",
+            "203.0.114.1",
+            "198.17.0.1",
+            "198.20.0.1",
+            "2a00::1",
+            "2001:db9::1",
+            "2001:1::1",
+            "2002:0808:0808::1",
+            "64:ff9b::808:808",
+            "64:1::1",
+            "1:ff9b::7f00:1",
+            "64:ff9b:0:1::7f00:1",
+            "100:0:0:1::",
+            "fbff::1",
+            "fe00::1",
+        ] {
+            assert!(!is_private(ip(public)), "{public} is a public address");
+        }
+        for private in ["2002:c633:6400::", "2002:0a00:0001::", "64:ff9b::7f00:1"] {
+            assert!(is_private(ip(private)), "{private} carries a private IPv4");
+        }
+    }
+
+    #[test]
+    fn the_refusal_names_the_address() {
+        let shown = PrivateAddress(ip("10.1.2.3")).to_string();
+        assert_eq!(shown, "refused to connect to the private address 10.1.2.3");
+    }
+
+    /// An inner service that is not ready on its first poll and ready on its second, and counts the polls.
+    #[derive(Clone)]
+    struct ReadyAfterOne(Arc<AtomicUsize>);
+
+    impl ReadyAfterOne {
+        fn poll(&self, cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl Service<Name> for ReadyAfterOne {
+        type Response = std::vec::IntoIter<SocketAddr>;
+        type Error = BoxError;
+        type Future = std::future::Ready<Result<Self::Response, BoxError>>;
+
+        fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
+            self.poll(cx)
+        }
+
+        fn call(&mut self, _name: Name) -> Self::Future {
+            std::future::ready(Ok(Vec::new().into_iter()))
+        }
+    }
+
+    struct Plain;
+
+    impl Connection for Plain {
+        fn connected(&self) -> hyper_util::client::legacy::connect::Connected {
+            hyper_util::client::legacy::connect::Connected::new()
+        }
+    }
+
+    impl Service<Uri> for ReadyAfterOne {
+        type Response = Plain;
+        type Error = BoxError;
+        type Future = std::future::Ready<Result<Plain, BoxError>>;
+
+        fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
+            self.poll(cx)
+        }
+
+        fn call(&mut self, _dst: Uri) -> Self::Future {
+            std::future::ready(Ok(Plain))
+        }
+    }
+
+    #[tokio::test]
+    async fn the_guards_are_ready_only_when_the_service_under_them_is() {
+        let polls = Arc::new(AtomicUsize::new(0));
+        let mut resolver = GuardResolver::new(ReadyAfterOne(Arc::clone(&polls)), true);
+        std::future::poll_fn(|cx| Service::<Name>::poll_ready(&mut resolver, cx))
+            .await
+            .expect("ready");
+        assert_eq!(polls.load(Ordering::SeqCst), 2, "pending once, then ready");
+
+        let polls = Arc::new(AtomicUsize::new(0));
+        let mut connector = GuardConnector::new(ReadyAfterOne(Arc::clone(&polls)), true);
+        std::future::poll_fn(|cx| Service::<Uri>::poll_ready(&mut connector, cx))
+            .await
+            .expect("ready");
+        assert_eq!(polls.load(Ordering::SeqCst), 2, "pending once, then ready");
+    }
 }
