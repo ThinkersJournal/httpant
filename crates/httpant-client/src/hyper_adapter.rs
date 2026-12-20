@@ -564,6 +564,32 @@ mod tests {
         assert_eq!(open.size_hint().exact(), Some(7));
     }
 
+    #[cfg(not(feature = "https"))]
+    #[test]
+    fn without_https_what_needs_it_is_refused_by_name() {
+        let refused = |settings: Settings| match HyperClientAdapter::from_settings(&settings) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("built without the https feature"),
+        };
+        let pem = refused(Settings {
+            extra_roots_pem: vec![b"x".to_vec()],
+            ..Settings::default()
+        });
+        assert!(pem.contains("add_root_pem needs https"), "{pem}");
+        let store = refused(Settings {
+            root_store: RootStore::Os,
+            ..Settings::default()
+        });
+        assert!(store.contains("root_store needs https"), "{store}");
+        let proxy = refused(Settings {
+            proxy: Some("http://127.0.0.1:3128".to_owned()),
+            ..Settings::default()
+        });
+        assert!(proxy.contains("a proxy needs https"), "{proxy}");
+        assert!(HyperClientAdapter::from_settings(&Settings::default()).is_ok());
+        assert_eq!(tls::describe(&std::io::Error::other("x")), None);
+    }
+
     #[cfg(feature = "https")]
     mod https {
         use super::super::tls;
