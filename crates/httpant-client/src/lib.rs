@@ -1240,12 +1240,15 @@ mod tests {
         assert_eq!(log.lock().unwrap().len(), 1);
     }
 
+    /// What the server saw of one request: the method, the body bytes, and whether it carried `content-type` or `content-length`.
+    type SeenRequest = (Method, Bytes, bool);
+
     /// Send `method` with an optional body (`Some(true)` streamed) to a server that redirects once with `status`; the requests it saw.
     async fn through_one_redirect(
         method: Method,
         status: u16,
         body: Option<bool>,
-    ) -> (u16, Vec<(Method, Bytes, bool)>) {
+    ) -> (u16, Vec<SeenRequest>) {
         let (client, log) = redirect_once(status, "/next");
         let mut request = client
             .request(method, "http://a.example/start")
