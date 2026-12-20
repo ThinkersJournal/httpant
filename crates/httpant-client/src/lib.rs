@@ -1129,12 +1129,13 @@ mod tests {
     }
 
     type Log = Arc<std::sync::Mutex<Vec<Seen>>>;
+    type Reply = Box<dyn Fn(usize, &str) -> (u16, Option<String>) + Send + Sync>;
 
     /// An adapter that answers from `reply(index, uri)` with `(status, Location)` and records what it was sent, so redirect rules can be
     /// checked on any scheme and host with no network. It fails the test if a runaway redirect loop sends more than 12 requests.
     struct Scripted {
         log: Log,
-        reply: Box<dyn Fn(usize, &str) -> (u16, Option<String>) + Send + Sync>,
+        reply: Reply,
     }
 
     impl ClientAdapter for Scripted {
@@ -1384,7 +1385,7 @@ mod tests {
             let (client, log) = redirect_once(301, to);
             let result = client.get(from).follow_redirects(2).send().await;
             if refused {
-                let err = result.err().expect("https to http is refused");
+                let err = result.expect_err("https to http is refused");
                 assert!(matches!(err, Error::Redirect(_)), "{err}");
                 assert!(err.to_string().contains("https to http"), "{err}");
                 assert_eq!(log.lock().unwrap().len(), 1);
@@ -1422,8 +1423,7 @@ mod tests {
             .follow_redirects(2)
             .send()
             .await
-            .err()
-            .expect("three redirects exceed a limit of two");
+            .expect_err("three redirects exceed a limit of two");
         assert!(matches!(err, Error::Redirect(_)), "{err}");
         assert!(err.to_string().contains("more than 2 redirects"), "{err}");
         assert_eq!(
@@ -1472,8 +1472,6 @@ mod tests {
             assert_eq!(err, "is not a usable URL", "{bad}");
         }
         assert_eq!(resolve_location(&base, "").unwrap_err(), "is empty");
-        for bad in ["http:///x"] {
-            assert!(resolve_location(&base, bad).is_err(), "{bad}");
-        }
+        assert!(resolve_location(&base, "http:///x").is_err());
     }
 }
