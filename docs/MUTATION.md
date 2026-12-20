@@ -104,16 +104,26 @@ Still missed after the new tests, by name, all judged equivalent or unobservable
   to, and the platform set read into, a `rustls::ClientConfig` that does not say which roots it holds, and on a machine with a platform store
   both choices build. Not observable without a handshake against a server certified by one set and not the other.
 
-**Tests written, not yet re-run through cargo-mutants:** thirteen in `lib.rs` (builder setters, secret headers, replayable bodies, the
-redirect rules, `Location` resolution, `into_body`/`bytes`) and two in `guard.rs` (the address ranges next to the private ones,
-`PrivateAddress`'s text, `poll_ready` of both guards). Four `lib.rs` mutants were judged equivalent or unobservable and have no test:
-`Client::builder` (line 75, the body is `ClientBuilder::default()`), line 482 (`||` to `&&`, the `Uri` parse rejects the same input),
-line 528 (`>` to `>=`, the popped empty segment is added back) and line 506 (a match guard that needs a scheme without an authority, which
-does not parse); and one `guard.rs` mutant: `GuardConnector::call` line 188 (match guard forced to `true`), which needs a connection that
-really reaches a public address. Also `guard.rs` line 77 (`||` to `&&` between `is_unspecified` and `is_loopback`) is equivalent: `::` and
-`::1` are caught by the next clause.
+**Re-run results (2026-12-20, cargo-mutants 27.1.0, `-j 1`, `--features https`).** Thirteen tests in `lib.rs` and three in `guard.rs`, and the
+`proxy.rs` tests, are now measured by the re-runs in the table. Line 482 (`||` to `&&` in `lib.rs`) is now caught, so it is no longer listed.
+
+Missed, judged equivalent or unobservable, one reason each:
+- `lib.rs:75` `Client::builder` -> `Default::default()`: the real body is `ClientBuilder::default()`, so the result is the same value.
+- `lib.rs:506` `uri.authority().is_some()` guard -> `true` in `resolve_location`: it needs a URI with a scheme and no authority, which `Uri` does not parse.
+- `lib.rs:528` `>` to `>=` in `remove_dot_segments`: the empty segment it then pops is added back, so the path is the same.
+- `guard.rs:77` `||` to `&&` between `is_unspecified` and `is_loopback` in `private_v6`: `::` and `::1` are caught by the next clauses.
+- `guard.rs:188` match guard -> `true` in `GuardConnector::call`: it needs a connection that really reaches a public address.
+- `proxy.rs:142` `|` to `^` in `base64`: the three input bytes are shifted to different bit positions, so no bit is set in two operands.
+- `proxy.rs:143` `|` to `^` in `base64`: same reason, the next pair of shifted bytes.
+
+Timeouts (baseline of the unmutated tests: 3 s of test time after the build; cargo-mutants auto-set the per-mutant timeout to 20 s in all three runs). A timeout is
+**not an assertion kill**; it counts as detected only where the mutant makes a loop or counter never end and the baseline never hangs:
+- `lib.rs:173` `ClientBuilder::read_timeout` -> `Default::default()` and `lib.rs:225` `ClientBuilder::build` -> `Ok(Default::default())`: both ran the full 20 s. The cause was not
+  traced, so they stay "timeout, cause unknown" and are not counted as caught.
+- `proxy.rs:131` `+=` to `*=` in `percent_decode`: the index stays at 0, so the loop never ends; the baseline never hangs. A test that runs the
+  decode on a thread and fails after 5 s (`percent_decode_ends_on_bounded_input`) is added so this fails fast instead of hanging; not re-run through cargo-mutants yet.
 
 ### Not run yet
 
 `edge.rs` (31), `lib.rs` (44), `salvo_adapter.rs` (39) in `httpant-server`, and `httpant-core/src/router.rs` (75). One file per run,
-`-j 1`, as above. Their counts, and the `httpant-client` re-runs marked "run queued", go in the next PR.
+`-j 1`, as above. Their counts go in the next PR.

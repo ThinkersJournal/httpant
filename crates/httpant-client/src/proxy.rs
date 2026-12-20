@@ -291,6 +291,19 @@ mod tests {
     }
 
     #[test]
+    fn percent_decode_ends_on_bounded_input() {
+        // A loop that never advances would hang the whole test run; run it on a thread and fail after a bound instead.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(percent_decode("a%41b%42c"));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("percent_decode did not finish in 5 s");
+        assert_eq!(got.unwrap(), "aAbBc");
+    }
+
+    #[test]
     fn the_error_shows_its_message_and_keeps_its_cause() {
         let plain = ProxyError::new("no good");
         assert_eq!(plain.to_string(), "no good");
