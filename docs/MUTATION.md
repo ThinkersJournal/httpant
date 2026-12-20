@@ -123,7 +123,15 @@ Timeouts (baseline of the unmutated tests: 3 s of test time after the build; car
 - `proxy.rs:131` `+=` to `*=` in `percent_decode`: the index stays at 0, so the loop never ends; the baseline never hangs. A test that runs the
   decode on a thread and fails after 5 s (`percent_decode_ends_on_bounded_input`) is added so this fails fast instead of hanging; not re-run through cargo-mutants yet.
 
+### `httpant-server` `edge.rs` (measured 2026-12-20, features `tls,http2,axum,poem,salvo`)
+
+31 mutants: 4 missed, 22 caught, 5 unviable (first run, main's tests). Missed, by name:
+- `edge.rs:52` `Display for BadProxy::fmt` -> `Ok(Default::default())`: test written (`the_refusal_names_the_text_and_shows_an_example`), rerun not done, kill unconfirmed.
+- `edge.rs:78` `>` to `>=` in `TrustedProxies::network`: test written (`a_prefix_as_long_as_the_address_is_allowed_and_one_more_is_not`), rerun not done, kill unconfirmed.
+- `edge.rs:122` delete the `(V6, V6)` arm in `in_network`: test written (`ipv6_networks_match_on_their_prefix`), rerun not done, kill unconfirmed.
+- `edge.rs:65` `TrustedProxies::none` -> `Default::default()`: equivalent, the real body is `Self::default()`.
+
 ### Not run yet
 
-`edge.rs` (31), `lib.rs` (44), `salvo_adapter.rs` (39) in `httpant-server`, and `httpant-core/src/router.rs` (75). One file per run,
+`lib.rs` (44), `salvo_adapter.rs` (39) in `httpant-server` (queued behind the mutation slots), and `httpant-core/src/router.rs` (75, queued). One file per run,
 `-j 1`, as above. Their counts go in the next PR.

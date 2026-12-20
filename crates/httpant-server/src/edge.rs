@@ -330,6 +330,33 @@ mod tests {
     }
 
     #[test]
+    fn a_prefix_as_long_as_the_address_is_allowed_and_one_more_is_not() {
+        assert!(TrustedProxies::none().network(ip("10.1.2.3"), 32).is_ok());
+        assert!(TrustedProxies::none().network(ip("10.1.2.3"), 33).is_err());
+        assert!(TrustedProxies::none().network(ip("::1"), 128).is_ok());
+        assert!(TrustedProxies::none().network(ip("::1"), 129).is_err());
+        assert!(TrustedProxies::none().parse("2001:db8::/129").is_err());
+    }
+
+    #[test]
+    fn the_refusal_names_the_text_and_shows_an_example() {
+        let shown = TrustedProxies::none().parse("banana").unwrap_err().to_string();
+        assert!(shown.contains("`banana`"), "{shown}");
+        assert!(shown.contains("10.0.0.0/8"), "{shown}");
+    }
+
+    #[test]
+    fn ipv6_networks_match_on_their_prefix() {
+        let t = TrustedProxies::none().parse("2001:db8::/32").unwrap();
+        assert!(t.contains(ip("2001:db8:ffff::1")));
+        assert!(!t.contains(ip("2001:db9::1")));
+        assert!(!t.contains(ip("10.0.0.1")));
+        let one = TrustedProxies::none().address(ip("2001:db8::7"));
+        assert!(one.contains(ip("2001:db8::7")));
+        assert!(!one.contains(ip("2001:db8::8")));
+    }
+
+    #[test]
     fn no_peer_gives_no_origin() {
         assert_eq!(origin_of(None, &HeaderMap::new(), &proxies()), None);
     }
