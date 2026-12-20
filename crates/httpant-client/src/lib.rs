@@ -1070,11 +1070,17 @@ mod tests {
     fn only_authorization_proxy_authorization_and_cookie_are_secret_headers() {
         for secret in ["authorization", "proxy-authorization", "cookie"] {
             let name = HeaderName::from_bytes(secret.as_bytes()).unwrap();
-            assert!(is_secret_header(&name), "{secret}");
+            assert!(
+                is_secret_header(&name),
+                "a secret header was not recognised"
+            );
         }
         for plain in ["x-plain", "content-type", "host", "set-cookie"] {
             let name = HeaderName::from_bytes(plain.as_bytes()).unwrap();
-            assert!(!is_secret_header(&name), "{plain}");
+            assert!(
+                !is_secret_header(&name),
+                "a plain header was taken for a secret"
+            );
         }
     }
 
