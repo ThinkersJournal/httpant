@@ -150,7 +150,7 @@ Tests are in `crates/httpant-server/tests/salvo_inflight.rs` and pass on unmutat
 - `:181` `InFlight::drained` -> `()`, `:197` `InFlightGuard::drop` `==` to `!=`: `shutdown_waits_for_the_request_in_flight_and_then_returns_promptly`.
 - `:262` `||` to `&&` in `Goal::handle` (framing headers are not copied): `the_framing_headers_a_handler_sets_are_not_copied`.
 - Timeouts, not assertion kills: `:185` `==` to `!=` in `InFlight::drained` and `:197` `InFlightGuard::drop` -> `()`. In both the count never reaches the point where shutdown is told the last request is done, so the wait never ends; the shutdown test now fails after 5 s instead.
-- `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. No observable effect was found; not traced further, so this is "unobservable so far", not proved equivalent.
+- `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. **Reasoned, not proven:** in `salvo_core` 1.3.0 `Server::serve` and its variant read `acceptor.holdings()` in the same way (`src/server.rs`, the loops at about lines 394 and 578): it writes the `listening <address>` log line for each holding and, only with salvo's `quinn` feature (HTTP/3, not enabled here: `salvo_core` is taken with `default-features = false`), builds the `Alt-Svc` header. With no holdings the only difference is the missing log line. HTTPAnt takes the bound address from the listener it built itself, not from `holdings()`, so no request, reply or shutdown behaviour changes. A test would have to capture salvo's `tracing` output; not written.
 
 ### Not run yet
 
