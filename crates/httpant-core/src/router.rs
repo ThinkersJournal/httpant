@@ -365,6 +365,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn put_patch_and_delete_each_register_their_own_method() {
+        let r = Router::new()
+            .put("/x", || async { "put" })
+            .patch("/x", || async { "patch" })
+            .delete("/x", || async { "delete" });
+        for (method, body) in [("PUT", "put"), ("PATCH", "patch"), ("DELETE", "delete")] {
+            let res = call(r.clone(), method, "/x").await;
+            assert_eq!(res.status(), StatusCode::OK, "{method}");
+            assert_eq!(text(res).await, body, "{method}");
+        }
+        let res = call(r, "POST", "/x").await;
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(res.headers()[ALLOW], "PUT, PATCH, DELETE");
+    }
+
+    #[tokio::test]
+    async fn a_rest_capture_needs_its_segment_but_may_be_empty() {
+        let r = Router::new().get("/f/*rest", |req: Request| async move {
+            req.extensions()
+                .get::<PathParams>()
+                .unwrap()
+                .get("rest")
+                .unwrap()
+                .to_owned()
+        });
+        assert_eq!(
+            call(r.clone(), "GET", "/f").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        let res = call(r.clone(), "GET", "/f/").await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(text(res).await, "");
+        assert_eq!(text(call(r, "GET", "/f/a").await).await, "a");
+    }
+
+    #[tokio::test]
+    async fn allow_names_head_only_next_to_get_and_only_once() {
+        let only_post = Router::new().post("/p", || async { "p" });
+        let res = call(only_post, "DELETE", "/p").await;
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(res.headers()[ALLOW], "POST");
+        let both =
+            Router::new()
+                .get("/b", || async { "get" })
+                .route(Method::HEAD, "/b", || async { "head" });
+        let res = call(both, "DELETE", "/b").await;
+        assert_eq!(res.headers()[ALLOW], "GET, HEAD");
+    }
+
+    #[test]
+    fn decoding_a_segment_ends_on_bounded_input() {
+        // A loop that never advances would hang the whole run; do it on a thread and fail after a bound instead.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((decode_segment("a%41b"), decode_segment("plain")));
+        });
+        let (escaped, plain) = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("decode_segment did not finish in 5 s");
+        assert_eq!(escaped.unwrap(), "aAb");
+        assert_eq!(plain.unwrap(), "plain");
+    }
+
+    #[tokio::test]
     async fn trailing_slash_is_a_different_path() {
         let r = Router::new()
             .get("/a", || async { "a" })

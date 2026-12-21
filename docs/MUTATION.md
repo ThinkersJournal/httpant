@@ -152,7 +152,16 @@ Tests are in `crates/httpant-server/tests/salvo_inflight.rs` and pass on unmutat
 - Timeouts, not assertion kills: `:185` `==` to `!=` in `InFlight::drained` and `:197` `InFlightGuard::drop` -> `()`. In both the count never reaches the point where shutdown is told the last request is done, so the wait never ends; the shutdown test now fails after 5 s instead.
 - `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. **Reasoned, not proven:** in `salvo_core` 1.3.0 `Server::serve` and its variant read `acceptor.holdings()` in the same way (`src/server.rs`, the loops at about lines 394 and 578): it writes the `listening <address>` log line for each holding and, only with salvo's `quinn` feature (HTTP/3, not enabled here: `salvo_core` is taken with `default-features = false`), builds the `Alt-Svc` header. With no holdings the only difference is the missing log line. HTTPAnt takes the bound address from the listener it built itself, not from `holdings()`, so no request, reply or shutdown behaviour changes. A test would have to capture salvo's `tracing` output; not written.
 
+### `httpant-core` `router.rs` (measured 2026-12-21)
+
+75 mutants: 6 missed, 66 caught, 1 unviable, 2 timeouts (first run, main's tests; unmutated baseline 4 s of test time, per-mutant timeout auto-set to 23 s).
+Tests are written for all 6 misses and the 2 timeouts and pass on unmutated code (18 router tests); **tests written, rerun queued, kills unconfirmed**. By name:
+- `:213` `Router::put`, `:218` `Router::patch`, `:223` `Router::delete` -> `Default::default()`: `put_patch_and_delete_each_register_their_own_method`.
+- `:258` `+` to `-` and `+` to `*` in `matches` (a rest capture needs its segment): `a_rest_capture_needs_its_segment_but_may_be_empty`.
+- `:309` `&&` to `||` in `dispatch` (the `Allow` list adds `HEAD` only next to `GET`, once): `allow_names_head_only_next_to_get_and_only_once`.
+- Timeouts, not assertion kills: `:104` and `:107` `+=` to `*=` in `decode_segment` (the index never advances, so the loop never ends): `decoding_a_segment_ends_on_bounded_input`
+  runs the decode on a thread and fails after 5 s instead of hanging.
+
 ### Not run yet
 
-`httpant-core/src/router.rs` (75, queued). One file per run,
-`-j 1`, as above. Their counts go in the next PR.
+Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
