@@ -1,0 +1,3 @@
+kind: client JSON helpers (additive)
+---
+`httpant-client`: `RequestBuilder::json(&value)` writes a JSON body (and `Content-Type: application/json` unless one is set), and `ClientResponse::json::<T>()` / `json_limited::<T>(limit)` read a reply into a type after checking that it is declared JSON (`application/json` or `+json`), within the body limit. New `Error` variants (`Error` is `#[non_exhaustive]`): `JsonEncode`, `NotJson`, `InvalidJson`; none echoes the body. `serde` and `serde_json` are now direct dependencies of `httpant-client` (both were already in its dependency tree through `httpant-core`; no feature gate). README gains the example.

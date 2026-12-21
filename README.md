@@ -118,6 +118,37 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
+The client sends and reads JSON too: `.json(&value)` writes the body and sets `Content-Type: application/json` (unless you set one), and
+`.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
+limit (`json_limited` sets it) or one that does not fit `T` is an error that says which; none of them echoes the body. `T` derives
+`serde::Deserialize` (`cargo add serde --features derive`).
+
+```rust
+use httpant::http::StatusCode;
+use httpant::{Client, Json, Server};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Names { names: Vec<String> }
+#[derive(Serialize, Deserialize)]
+struct Count { count: usize }
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new()
+        .post("/count", |Json(n): Json<Names>| async move {
+            (StatusCode::CREATED, Json(Count { count: n.names.len() }))
+        })
+        .bind("127.0.0.1:0")
+        .await?;
+    let url = format!("http://{}/count", server.addr());
+    let reply = Client::new().post(url).json(&Names { names: vec!["x".into(), "y".into()] }).send().await?;
+    assert_eq!(reply.status(), StatusCode::CREATED);
+    assert_eq!(reply.json::<Count>().await?.count, 2);
+    server.shutdown().await
+}
+```
+
 ## Choose the web library
 
 The default is hyper. Any other library is a cargo feature of the same name and one id in the code. This is the first program with one call
