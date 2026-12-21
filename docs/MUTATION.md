@@ -131,7 +131,18 @@ Timeouts (baseline of the unmutated tests: 3 s of test time after the build; car
 - `edge.rs:122` delete the `(V6, V6)` arm in `in_network`: test written (`ipv6_networks_match_on_their_prefix`), rerun not done, kill unconfirmed.
 - `edge.rs:65` `TrustedProxies::none` -> `Default::default()`: equivalent, the real body is `Self::default()`.
 
+### `httpant-server` `lib.rs` (measured 2026-12-20, features `tls,http2,axum,poem,salvo`)
+
+44 mutants: 13 missed, 28 caught, 3 unviable (first run, main's tests). Tests are written for all 13 and pass on unmutated code (81 lib tests pass);
+**rerun queued, kills unconfirmed**. By name:
+- `require_h2c` -> `Ok(())` (:117): `h2c_is_asked_only_of_an_adapter_that_declares_it`, with a fake adapter that only declares capabilities.
+- `require_local_handlers` -> `Ok(())` (:128) and `==` to `!=` (:128): `local_handlers_are_given_only_to_an_adapter_that_declares_them`.
+- `Server::with_adapter`, a deleted match arm for each of `axum`, `actix-web` (two arms: built and not built), `poem`, `salvo`, `warp` (two arms) (:190-206):
+  `every_listed_adapter_id_is_known_to_with_adapter` (a deleted arm falls through to `UnknownAdapter`).
+- `Server::shutdown_grace` (:285) and `no_shutdown_grace` (:291) -> `Default::default()`: `the_shutdown_grace_is_kept_as_given`.
+- `Server::local_route` (:332) -> `Default::default()`: `a_local_route_is_recorded`.
+
 ### Not run yet
 
-`lib.rs` (44), `salvo_adapter.rs` (39) in `httpant-server` (queued behind the mutation slots), and `httpant-core/src/router.rs` (75, queued). One file per run,
+`salvo_adapter.rs` (39) in `httpant-server` (queued behind the mutation slots), and `httpant-core/src/router.rs` (75, queued). One file per run,
 `-j 1`, as above. Their counts go in the next PR.
