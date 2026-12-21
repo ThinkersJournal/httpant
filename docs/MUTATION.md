@@ -144,13 +144,26 @@ Timeouts (baseline of the unmutated tests: 3 s of test time after the build; car
 
 ### `httpant-server` `salvo_adapter.rs` (measured 2026-12-21, features `tls,http2,axum,poem,salvo`)
 
-39 mutants: 5 missed, 10 caught, 22 unviable, 2 timeouts (first run, main's tests; unmutated baseline 29 s of test time, per-mutant timeout auto-set to 148 s).
-Tests are in `crates/httpant-server/tests/salvo_inflight.rs` and pass on unmutated code (3 of 3); **tests written, rerun queued, kills unconfirmed**. By name:
-- `:140` delete `!` in `run` (header timeout): `a_header_timeout_of_zero_means_none`.
-- `:181` `InFlight::drained` -> `()`, `:197` `InFlightGuard::drop` `==` to `!=`: `shutdown_waits_for_the_request_in_flight_and_then_returns_promptly`.
-- `:262` `||` to `&&` in `Goal::handle` (framing headers are not copied): `the_framing_headers_a_handler_sets_are_not_copied`.
-- Timeouts, not assertion kills: `:185` `==` to `!=` in `InFlight::drained` and `:197` `InFlightGuard::drop` -> `()`. In both the count never reaches the point where shutdown is told the last request is done, so the wait never ends; the shutdown test now fails after 5 s instead.
-- `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. **Reasoned, not proven:** in `salvo_core` 1.3.0 `Server::serve` and its variant read `acceptor.holdings()` in the same way (`src/server.rs`, the loops at about lines 394 and 578): it writes the `listening <address>` log line for each holding and, only with salvo's `quinn` feature (HTTP/3, not enabled here: `salvo_core` is taken with `default-features = false`), builds the `Alt-Svc` header. With no holdings the only difference is the missing log line. HTTPAnt takes the bound address from the listener it built itself, not from `holdings()`, so no request, reply or shutdown behaviour changes. A test would have to capture salvo's `tracing` output; not written.
+First run (main's tests): 39 mutants, 5 missed, 10 caught, 22 unviable, 2 timeouts (unmutated baseline 29 s of test time, per-mutant timeout auto-set to 148 s).
+Rerun with the tests in `crates/httpant-server/tests/salvo_inflight.rs` (3 tests): **3 missed, 12 caught, 22 unviable, 2 timeouts** (baseline 28 s, timeout 142 s).
+Killed by the new tests, by name: `:140` delete `!` in `run` (`a_header_timeout_of_zero_means_none`) and `:262` `||` to `&&` in `Goal::handle`
+(`the_framing_headers_a_handler_sets_are_not_copied`).
+
+Still missed, by name, with the reason for each:
+- `:181` `InFlight::drained` -> `()` and `:197` `==` to `!=` in `InFlightGuard::drop`: **reasoned, not proven.** `drained` runs only after `serving.await`, that is after
+  salvo has finished its own graceful stop, which waits for the connections. A probe that tried to make a handler outlive its connection (a client sends the request,
+  leaves, shutdown follows) showed the handler is cancelled when its client leaves, so its guard is dropped and the count is already zero when `drained` runs. With the
+  count always zero at that point, `drained` returning at once and the last request not notifying make no visible difference. The shutdown test
+  (`shutdown_waits_for_the_request_in_flight_and_then_returns_promptly`) holds the surrounding behaviour but cannot tell these two mutants apart.
+- `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. **Reasoned, not proven:** in `salvo_core` 1.3.0 `Server::serve` and its variant read `acceptor.holdings()` in the same way
+  (`src/server.rs`, the loops at about lines 394 and 578): it writes the `listening <address>` log line for each holding and, only with salvo's `quinn` feature (HTTP/3, not enabled here:
+  `salvo_core` is taken with `default-features = false`), builds the `Alt-Svc` header. With no holdings the only difference is the missing log line.
+  HTTPAnt takes the bound address from the listener it built itself, not from `holdings()`, so no request, reply or shutdown behaviour changes.
+  A test would have to capture salvo's `tracing` output; not written.
+
+Timeouts, not assertion kills (the same two as before): `:185` `==` to `!=` in `InFlight::drained` and `:197` `InFlightGuard::drop` -> `()`. In both, the count never reaches the point
+where `drained` is told the last request is done, so the wait never ends and the run stops it at the timeout. Because of the reasoning above, a hang here is a hang in the
+mutant's own code path, not a measured difference in behaviour.
 
 ### `httpant-core` `router.rs` (measured 2026-12-21)
 
