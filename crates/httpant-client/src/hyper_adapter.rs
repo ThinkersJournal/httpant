@@ -12,7 +12,6 @@ use httpant_core::{
 };
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::connect::dns::GaiResolver;
 use hyper_util::rt::TokioExecutor;
 
 use crate::ClientAdapter;
@@ -20,6 +19,7 @@ use crate::guard::{GuardConnector, GuardResolver, PrivateAddress};
 #[cfg(feature = "https")]
 use crate::proxy::Routed;
 use crate::proxy::{self, ProxyError};
+use crate::resolve::{AnyResolver, ResolverHandle};
 
 /// Connect before this, unless the builder says otherwise.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,7 +30,7 @@ pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The TCP connector with the private-address guard wrapped around it twice (the lookup and the connection). With the guard off both are
 /// pass-throughs, so there is one path, not a guarded one and an unguarded one.
-type Guarded = GuardConnector<HttpConnector<GuardResolver<GaiResolver>>>;
+type Guarded = GuardConnector<HttpConnector<GuardResolver<AnyResolver>>>;
 #[cfg(feature = "https")]
 type Connector = hyper_rustls::HttpsConnector<Routed<Guarded>>;
 #[cfg(not(feature = "https"))]
@@ -65,6 +65,8 @@ pub(crate) struct Settings {
     pub(crate) proxy: Option<String>,
     /// The caller chose to have the guard judge the proxy when both are set.
     pub(crate) guard_judges_proxy: bool,
+    /// A name lookup of the caller's own, under the same guard as the system's.
+    pub(crate) resolver: Option<ResolverHandle>,
 }
 
 impl Default for Settings {
@@ -77,6 +79,7 @@ impl Default for Settings {
             extra_roots_pem: Vec::new(),
             proxy: None,
             guard_judges_proxy: false,
+            resolver: None,
         }
     }
 }
@@ -99,7 +102,7 @@ impl HyperClientAdapter {
 
     pub(crate) fn from_settings(settings: &Settings) -> Result<Self> {
         let mut http = HttpConnector::new_with_resolver(GuardResolver::new(
-            GaiResolver::new(),
+            AnyResolver::new(settings.resolver.as_ref().map(|r| &r.0)),
             settings.refuse_private,
         ));
         http.set_connect_timeout(Some(settings.connect_timeout));
