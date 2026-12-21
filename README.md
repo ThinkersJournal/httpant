@@ -142,6 +142,7 @@ async fn main() {
         .build()
         .unwrap();
     let err = client.get("http://internal.example/").send().await.unwrap_err();
+    println!("{err}"); // refused to connect to the private address 10.0.0.5: ...
     assert!(matches!(err, Error::PrivateAddress { .. }));
 }
 ```
