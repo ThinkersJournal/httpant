@@ -229,6 +229,13 @@ mod tests {
             },
             Error::Body("x".into()),
             Error::NotUtf8,
+            Error::JsonEncode("x".into()),
+            Error::NotJson {
+                content_type: "text/html".into(),
+            },
+            Error::InvalidJson {
+                reason: "syntax error at line 1 column 1".into(),
+            },
             Error::AdapterNotCompiledIn {
                 id: "rocket".into(),
             },

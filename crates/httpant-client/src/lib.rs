@@ -330,6 +330,27 @@ impl RequestBuilder {
         self
     }
 
+    /// A JSON body: `value` written with `serde_json`, sent with a `Content-Length` and, unless the request already has one, `Content-Type:
+    /// application/json`. A value that cannot be written as JSON is an [`Error::JsonEncode`] returned by [`RequestBuilder::send`].
+    pub fn json<T: serde::Serialize + ?Sized>(mut self, value: &T) -> Self {
+        match serde_json::to_vec(value) {
+            Ok(bytes) => {
+                self.body = Payload::Bytes(Bytes::from(bytes));
+                if let Ok(headers) = &mut self.headers
+                    && !headers.contains_key(CONTENT_TYPE)
+                {
+                    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                }
+            }
+            Err(e) => {
+                if self.headers.is_ok() {
+                    self.headers = Err(Error::JsonEncode(e.to_string()));
+                }
+            }
+        }
+        self
+    }
+
     /// A streaming body, sent as it is produced.
     pub fn body_stream(mut self, body: Body) -> Self {
         self.body = Payload::Stream(Some(body));
@@ -598,6 +619,36 @@ impl ClientResponse {
             .map_err(idle_timeout_error)
     }
 
+    /// The body as a `T` read from JSON, at most [`DEFAULT_BODY_LIMIT`] bytes. See [`ClientResponse::json_limited`].
+    pub async fn json<T: serde::de::DeserializeOwned>(self) -> Result<T> {
+        self.json_limited(DEFAULT_BODY_LIMIT).await
+    }
+
+    /// The body as a `T` read from JSON, at most `limit` bytes. The `Content-Type` is checked first, before any of the body is read: it must be
+    /// `application/json` or a `+json` type (any case, parameters such as `charset` allowed), else [`Error::NotJson`]; a body over `limit` is
+    /// [`Error::BodyTooLarge`]; a body that is not valid JSON for `T` (including one that is not UTF-8) is [`Error::InvalidJson`].
+    pub async fn json_limited<T: serde::de::DeserializeOwned>(self, limit: usize) -> Result<T> {
+        if !is_json(self.inner.headers()) {
+            return Err(Error::NotJson {
+                content_type: media_type(self.inner.headers()),
+            });
+        }
+        let bytes = self.bytes_limited(limit).await?;
+        serde_json::from_slice(&bytes).map_err(|e| Error::InvalidJson {
+            reason: format!(
+                "{} at line {} column {}",
+                match e.classify() {
+                    serde_json::error::Category::Io => "read error",
+                    serde_json::error::Category::Syntax => "syntax error",
+                    serde_json::error::Category::Data => "wrong shape for the type",
+                    serde_json::error::Category::Eof => "the body ended early",
+                },
+                e.line(),
+                e.column()
+            ),
+        })
+    }
+
     /// The body as UTF-8 text, at most [`DEFAULT_BODY_LIMIT`] bytes.
     pub async fn text(self) -> Result<String> {
         self.text_limited(DEFAULT_BODY_LIMIT).await
@@ -608,6 +659,28 @@ impl ClientResponse {
         let bytes = self.bytes_limited(limit).await?;
         String::from_utf8(bytes.to_vec()).map_err(|_| Error::NotUtf8)
     }
+}
+
+/// The media type a response declared, lower-case and without parameters, `none` when it declared no content type. Cut at 100 bytes, because
+/// it comes from the peer and ends up in an error message.
+fn media_type(headers: &HeaderMap) -> String {
+    let Some(value) = headers.get(CONTENT_TYPE) else {
+        return "none".to_owned();
+    };
+    let text = String::from_utf8_lossy(value.as_bytes());
+    let essence = text
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    essence.chars().take(100).collect()
+}
+
+/// Whether the declared media type is JSON: `application/json`, or any `type/subtype+json`.
+fn is_json(headers: &HeaderMap) -> bool {
+    let essence = media_type(headers);
+    essence == "application/json" || (essence.contains('/') && essence.ends_with("+json"))
 }
 
 /// A body that went quiet reports [`Error::ReadTimeout`], not a bare body error.
@@ -1479,5 +1552,225 @@ mod tests {
         }
         assert_eq!(resolve_location(&base, "").unwrap_err(), "is empty");
         assert!(resolve_location(&base, "http:///x").is_err());
+    }
+
+    /// `.json(..)` and `.json::<T>()`, against sockets that say exactly what the test needs.
+    mod json {
+        use serde::{Deserialize, Serialize};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        use super::*;
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Count {
+            count: u32,
+        }
+
+        /// A server that answers every connection with `reply` (head and body, written whole) and keeps the bytes of the request it read.
+        async fn canned(reply: Vec<u8>) -> (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<u8>>>) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let keep = Arc::clone(&seen);
+            tokio::spawn(async move {
+                while let Ok((mut conn, _)) = listener.accept().await {
+                    let (reply, keep) = (reply.clone(), Arc::clone(&keep));
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 8192];
+                        let mut got = Vec::new();
+                        // Read until the head and the whole declared body are in.
+                        loop {
+                            let n = conn.read(&mut buf).await.unwrap_or(0);
+                            if n == 0 {
+                                return;
+                            }
+                            got.extend_from_slice(&buf[..n]);
+                            if let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let head =
+                                    String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                                let want: usize = head
+                                    .lines()
+                                    .find_map(|l| l.strip_prefix("content-length:"))
+                                    .and_then(|v| v.trim().parse().ok())
+                                    .unwrap_or(0);
+                                if got.len() >= end + 4 + want {
+                                    break;
+                                }
+                            }
+                        }
+                        *keep.lock().unwrap() = got;
+                        let _ = conn.write_all(&reply).await;
+                    });
+                }
+            });
+            (addr, seen)
+        }
+
+        fn reply(content_type: Option<&str>, body: &[u8]) -> Vec<u8> {
+            let mut out = b"HTTP/1.1 200 OK\r\nConnection: close\r\n".to_vec();
+            if let Some(ct) = content_type {
+                out.extend_from_slice(format!("Content-Type: {ct}\r\n").as_bytes());
+            }
+            out.extend_from_slice(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes());
+            out.extend_from_slice(body);
+            out
+        }
+
+        async fn get(content_type: Option<&str>, body: &[u8]) -> ClientResponse {
+            let (addr, _) = canned(reply(content_type, body)).await;
+            Client::new()
+                .get(format!("http://{addr}/"))
+                .send()
+                .await
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn a_json_request_carries_the_body_its_length_and_its_content_type() {
+            let (addr, seen) = canned(reply(None, b"")).await;
+            Client::new()
+                .post(format!("http://{addr}/"))
+                .json(&Count { count: 7 })
+                .send()
+                .await
+                .unwrap();
+            let raw = String::from_utf8(seen.lock().unwrap().clone()).unwrap();
+            let lower = raw.to_ascii_lowercase();
+            assert!(
+                lower.contains("\r\ncontent-type: application/json\r\n"),
+                "{raw}"
+            );
+            assert!(lower.contains("\r\ncontent-length: 11\r\n"), "{raw}");
+            assert!(raw.ends_with("\r\n\r\n{\"count\":7}"), "{raw}");
+        }
+
+        #[tokio::test]
+        async fn a_content_type_the_caller_set_is_kept_and_not_doubled() {
+            let (addr, seen) = canned(reply(None, b"")).await;
+            Client::new()
+                .post(format!("http://{addr}/"))
+                .header("content-type", "application/vnd.api+json")
+                .json(&Count { count: 1 })
+                .send()
+                .await
+                .unwrap();
+            let raw = String::from_utf8(seen.lock().unwrap().clone())
+                .unwrap()
+                .to_ascii_lowercase();
+            assert_eq!(raw.matches("content-type:").count(), 1, "{raw}");
+            assert!(
+                raw.contains("content-type: application/vnd.api+json\r\n"),
+                "{raw}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_value_that_is_not_json_is_a_typed_error_at_send() {
+            let bad = std::collections::HashMap::from([((1, 2), 3)]);
+            let err = Client::new()
+                .post("http://127.0.0.1:1/")
+                .json(&bad)
+                .send()
+                .await
+                .unwrap_err();
+            assert!(matches!(err, Error::JsonEncode(_)), "{err}");
+        }
+
+        #[tokio::test]
+        async fn a_json_reply_is_read_into_the_type() {
+            for ct in [
+                "application/json",
+                "application/json; charset=utf-8",
+                "Application/JSON",
+                "application/problem+json",
+                "application/vnd.api+JSON; x=y",
+            ] {
+                let res = get(Some(ct), br#"{"count":3}"#).await;
+                assert_eq!(
+                    res.json::<Count>().await.unwrap(),
+                    Count { count: 3 },
+                    "{ct}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn a_reply_that_is_not_declared_json_is_refused_by_its_media_type() {
+            for (ct, shown) in [
+                (Some("text/html; charset=utf-8"), "text/html"),
+                (Some("text/plain"), "text/plain"),
+                (Some("application/jsonp"), "application/jsonp"),
+                (Some("application/x-json-lines"), "application/x-json-lines"),
+                (Some("json"), "json"),
+                (None, "none"),
+            ] {
+                let res = get(ct, br#"{"count":3}"#).await;
+                let err = res.json::<Count>().await.unwrap_err();
+                match err {
+                    Error::NotJson { content_type } => assert_eq!(content_type, shown),
+                    other => panic!("{ct:?}: {other}"),
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn the_media_type_in_the_error_is_cut_short() {
+            let long = format!("text/{}", "a".repeat(500));
+            let err = get(Some(&long), b"{}")
+                .await
+                .json::<Count>()
+                .await
+                .unwrap_err();
+            let Error::NotJson { content_type } = err else {
+                panic!("not a NotJson");
+            };
+            assert_eq!(content_type.len(), 100);
+        }
+
+        #[tokio::test]
+        async fn a_body_over_the_limit_is_refused_and_one_at_it_is_read() {
+            let body = br#"{"count":3}"#;
+            let err = get(Some("application/json"), body)
+                .await
+                .json_limited::<Count>(body.len() - 1)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, Error::BodyTooLarge { limit } if limit == body.len() - 1),
+                "{err}"
+            );
+            let ok = get(Some("application/json"), body)
+                .await
+                .json_limited::<Count>(body.len())
+                .await
+                .unwrap();
+            assert_eq!(ok, Count { count: 3 });
+        }
+
+        #[tokio::test]
+        async fn a_body_that_is_not_the_json_asked_for_is_a_typed_error_that_never_echoes_it() {
+            for (body, kind) in [
+                (&br#"{"count":"#[..], "the body ended early"),
+                (&br#"{"count":"hunter2"}"#[..], "wrong shape for the type"),
+                (&b"<html>hunter2</html>"[..], "syntax error"),
+                (&b"\xff\xfe{\"count\":1}"[..], "syntax error"),
+                (&b""[..], "the body ended early"),
+            ] {
+                let err = get(Some("application/json"), body)
+                    .await
+                    .json::<Count>()
+                    .await
+                    .unwrap_err();
+                let Error::InvalidJson { reason } = &err else {
+                    panic!("{body:?}: {err}");
+                };
+                assert!(reason.starts_with(kind), "{body:?}: {reason}");
+                assert!(
+                    reason.contains(" at line ") && reason.contains(" column "),
+                    "{reason}"
+                );
+                assert!(!err.to_string().contains("hunter2"), "{err}");
+            }
+        }
     }
 }

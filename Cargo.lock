@@ -922,6 +922,8 @@ dependencies = [
  "hyper-util",
  "rustls",
  "rustls-native-certs",
+ "serde",
+ "serde_json",
  "tokio",
  "tower",
  "webpki-roots",
