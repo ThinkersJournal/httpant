@@ -322,7 +322,10 @@ mod tests {
     fn debug_of_a_target_says_only_whether_credentials_are_held() {
         let with = format!("{:?}", parse("http://u:p@proxy.example").unwrap());
         let without = format!("{:?}", parse("http://proxy.example").unwrap());
-        assert!(with.contains("ProxyTarget") && with.contains("credentials: true"), "{with}");
+        assert!(
+            with.contains("ProxyTarget") && with.contains("credentials: true"),
+            "{with}"
+        );
         assert!(without.contains("credentials: false"), "{without}");
     }
 
@@ -373,23 +376,41 @@ mod tests {
 
         #[test]
         fn with_a_proxy_readiness_is_the_tunnels_own() {
-            let mut r = Routed::new(Fake::default(), Some(parse("http://proxy.example:3128").unwrap()));
+            let mut r = Routed::new(
+                Fake::default(),
+                Some(parse("http://proxy.example:3128").unwrap()),
+            );
             assert!(poll_once(&mut r).is_pending());
             assert!(poll_once(&mut r).is_ready());
         }
 
         #[tokio::test]
         async fn a_plain_http_address_is_refused_before_any_proxy_connection() {
-            let mut r = Routed::new(Fake::default(), Some(parse("http://proxy.example:3128").unwrap()));
-            let err = r.call("http://target.example/".parse().unwrap()).await.expect_err("refused");
+            let mut r = Routed::new(
+                Fake::default(),
+                Some(parse("http://proxy.example:3128").unwrap()),
+            );
+            let err = r
+                .call("http://target.example/".parse().unwrap())
+                .await
+                .expect_err("refused");
             assert!(err.to_string().contains("plain http://"), "{err}");
         }
 
         #[tokio::test]
         async fn an_https_address_goes_to_the_tunnel_and_its_failure_keeps_the_cause() {
-            let mut r = Routed::new(Fake::default(), Some(parse("http://proxy.example:3128").unwrap()));
-            let err = r.call("https://target.example/".parse().unwrap()).await.expect_err("the closed stream cannot tunnel");
-            assert!(err.to_string().contains("could not open the tunnel"), "{err}");
+            let mut r = Routed::new(
+                Fake::default(),
+                Some(parse("http://proxy.example:3128").unwrap()),
+            );
+            let err = r
+                .call("https://target.example/".parse().unwrap())
+                .await
+                .expect_err("the closed stream cannot tunnel");
+            assert!(
+                err.to_string().contains("could not open the tunnel"),
+                "{err}"
+            );
             assert!(std::error::Error::source(&*err).is_some());
         }
     }

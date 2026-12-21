@@ -493,7 +493,11 @@ mod tests {
             c
         }
 
-        fn serve(&self, _svc: BoxService, _opts: ServeOptions) -> BoxFuture<'_, Result<RunningServer>> {
+        fn serve(
+            &self,
+            _svc: BoxService,
+            _opts: ServeOptions,
+        ) -> BoxFuture<'_, Result<RunningServer>> {
             Box::pin(async { unreachable!("this adapter is never started") })
         }
     }
@@ -501,17 +505,53 @@ mod tests {
     #[test]
     fn h2c_is_asked_only_of_an_adapter_that_declares_it() {
         use httpant_core::Support::{No, Yes};
-        assert!(require_h2c(&Declares { h2c: Yes, local_handlers: No }).is_ok());
-        let err = require_h2c(&Declares { h2c: No, local_handlers: Yes }).expect_err("h2c is not declared");
-        assert!(matches!(err, Error::H2cNotSupported { adapter: "declares" }), "{err}");
+        assert!(
+            require_h2c(&Declares {
+                h2c: Yes,
+                local_handlers: No
+            })
+            .is_ok()
+        );
+        let err = require_h2c(&Declares {
+            h2c: No,
+            local_handlers: Yes,
+        })
+        .expect_err("h2c is not declared");
+        assert!(
+            matches!(
+                err,
+                Error::H2cNotSupported {
+                    adapter: "declares"
+                }
+            ),
+            "{err}"
+        );
     }
 
     #[test]
     fn local_handlers_are_given_only_to_an_adapter_that_declares_them() {
         use httpant_core::Support::{No, Yes};
-        assert!(require_local_handlers(&Declares { h2c: No, local_handlers: Yes }).is_ok());
-        let err = require_local_handlers(&Declares { h2c: Yes, local_handlers: No }).expect_err("local handlers are not declared");
-        assert!(matches!(err, Error::LocalHandlersNotSupported { adapter: "declares" }), "{err}");
+        assert!(
+            require_local_handlers(&Declares {
+                h2c: No,
+                local_handlers: Yes
+            })
+            .is_ok()
+        );
+        let err = require_local_handlers(&Declares {
+            h2c: Yes,
+            local_handlers: No,
+        })
+        .expect_err("local handlers are not declared");
+        assert!(
+            matches!(
+                err,
+                Error::LocalHandlersNotSupported {
+                    adapter: "declares"
+                }
+            ),
+            "{err}"
+        );
     }
 
     #[test]
@@ -531,7 +571,10 @@ mod tests {
         let secs = Duration::from_secs(7);
         assert_eq!(Server::new().shutdown_grace(secs).grace, Some(Some(secs)));
         assert_eq!(Server::new().no_shutdown_grace().grace, Some(None));
-        assert_eq!(Server::new().shutdown_grace(secs).no_shutdown_grace().grace, Some(None));
+        assert_eq!(
+            Server::new().shutdown_grace(secs).no_shutdown_grace().grace,
+            Some(None)
+        );
     }
 
     #[test]

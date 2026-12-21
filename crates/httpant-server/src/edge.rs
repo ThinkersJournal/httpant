@@ -340,7 +340,10 @@ mod tests {
 
     #[test]
     fn the_refusal_names_the_text_and_shows_an_example() {
-        let shown = TrustedProxies::none().parse("banana").unwrap_err().to_string();
+        let shown = TrustedProxies::none()
+            .parse("banana")
+            .unwrap_err()
+            .to_string();
         assert!(shown.contains("`banana`"), "{shown}");
         assert!(shown.contains("10.0.0.0/8"), "{shown}");
     }
