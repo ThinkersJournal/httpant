@@ -76,7 +76,7 @@ async fn main() -> httpant::Result<()> {
 
 A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
 (tokio feature `signal`); the guide also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
-The client has no `.json()`: it sends a JSON body with `.header("content-type", "application/json").body(text)`. A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
+The client sends a JSON body with `.header("content-type", "application/json").body(text)`. A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
 
 ## Status, headers, JSON and shared state
 
