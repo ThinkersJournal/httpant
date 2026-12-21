@@ -117,6 +117,35 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
+A client can look host names up your own way, for a test or for custom DNS: implement `Resolve` (a host name in, addresses out) and give it to the
+builder with `.resolver(..)`. It is asked for names only, never for an IP address written in the URL. The private-address guard still wraps it: with
+`refuse_private_addresses(true)` the addresses your resolver returns are filtered like the system's, so a name that resolves only to a private address
+is refused with `Error::PrivateAddress`, and the address a connection really reaches is checked again.
+
+```rust
+use httpant::{BoxError, BoxFuture, Client, Error, Resolve};
+use std::net::IpAddr;
+
+/// Every name is the private address 10.0.0.5.
+struct Internal;
+impl Resolve for Internal {
+    fn resolve(&self, _host: &str) -> BoxFuture<'static, Result<Vec<IpAddr>, BoxError>> {
+        Box::pin(async { Ok(vec!["10.0.0.5".parse().unwrap()]) })
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let client = Client::builder()
+        .refuse_private_addresses(true)
+        .resolver(Internal)
+        .build()
+        .unwrap();
+    let err = client.get("http://internal.example/").send().await.unwrap_err();
+    assert!(matches!(err, Error::PrivateAddress { .. }));
+}
+```
+
 ## Choose the web library
 
 The default is hyper. Any other library is a cargo feature of the same name and one id in the code. This is the first program with one call
