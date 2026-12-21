@@ -142,7 +142,17 @@ Timeouts (baseline of the unmutated tests: 3 s of test time after the build; car
 - `Server::shutdown_grace` (:285) and `no_shutdown_grace` (:291) -> `Default::default()`: `the_shutdown_grace_is_kept_as_given`.
 - `Server::local_route` (:332) -> `Default::default()`: `a_local_route_is_recorded`.
 
+### `httpant-server` `salvo_adapter.rs` (measured 2026-12-21, features `tls,http2,axum,poem,salvo`)
+
+39 mutants: 5 missed, 10 caught, 22 unviable, 2 timeouts (first run, main's tests; unmutated baseline 29 s of test time, per-mutant timeout auto-set to 148 s).
+Tests are in `crates/httpant-server/tests/salvo_inflight.rs` and pass on unmutated code (3 of 3); **tests written, rerun queued, kills unconfirmed**. By name:
+- `:140` delete `!` in `run` (header timeout): `a_header_timeout_of_zero_means_none`.
+- `:181` `InFlight::drained` -> `()`, `:197` `InFlightGuard::drop` `==` to `!=`: `shutdown_waits_for_the_request_in_flight_and_then_returns_promptly`.
+- `:262` `||` to `&&` in `Goal::handle` (framing headers are not copied): `the_framing_headers_a_handler_sets_are_not_copied`.
+- Timeouts, not assertion kills: `:185` `==` to `!=` in `InFlight::drained` and `:197` `InFlightGuard::drop` -> `()`. In both the count never reaches the point where shutdown is told the last request is done, so the wait never ends; the shutdown test now fails after 5 s instead.
+- `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. No observable effect was found; not traced further, so this is "unobservable so far", not proved equivalent.
+
 ### Not run yet
 
-`salvo_adapter.rs` (39) in `httpant-server` (queued behind the mutation slots), and `httpant-core/src/router.rs` (75, queued). One file per run,
+`httpant-core/src/router.rs` (75, queued). One file per run,
 `-j 1`, as above. Their counts go in the next PR.
