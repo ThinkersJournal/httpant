@@ -76,12 +76,18 @@ conformance crate, which these runs do not execute. A first run without `--featu
 | File | Mutants | Before (main's tests) | After (this change's tests) |
 |---|---|---|---|
 | `hyper_adapter.rs` | 53 | 24 missed, 6 caught, 23 unviable | 6 missed, 24 caught, 23 unviable |
-| `lib.rs` | 110 | 47 missed, 45 caught, 16 unviable, 2 timeouts | run queued, no counts |
-| `guard.rs` | 106 | 12 missed, 83 caught, 11 unviable | run queued, no counts |
-| `proxy.rs` | 58 | run queued, no counts | run queued, no counts |
+| `lib.rs` | 110 | 47 missed, 45 caught, 16 unviable, 2 timeouts | 3 missed, 89 caught, 16 unviable, 2 timeouts |
+| `guard.rs` | 106 | 12 missed, 83 caught, 11 unviable | 2 missed, 93 caught, 11 unviable |
+| `proxy.rs` | 58 | 7 missed, 43 caught, 1 timeout, 7 unviable | 2 missed, 48 caught, 1 timeout, 7 unviable |
 
 (The "before" runs of `guard.rs` and `proxy.rs` were started after the `hyper_adapter.rs` and `lib.rs` tests had been added to the tree;
-neither file's tests changed, so this does not move their numbers. `proxy.rs` has not produced a number at all.)
+neither file's tests changed, so this does not move their numbers.)
+
+`proxy.rs`, rerun with the new tests: the `ProxyError` `Display` and `source`, the `ProxyTarget` `Debug`, `Routed::poll_ready` and the `!=` in `Routed::call` (a plain `http://` address with a proxy set) are now caught. The `percent_decode` `+=` to `*=` mutant is still a **timeout** (the index never advances, so the loop never ends), not a failed assertion. Two are missed and equivalent:
+- `base64` line 142, `|` to `^`: the three bytes are shifted to different bit positions, so no bit is set in two operands and `|` and `^` give the same number.
+- `base64` line 143, same reason.
+
+Still missed after the new tests, by name, all judged equivalent or unobservable in the notes below: `lib.rs` line 75 (`Client::builder` -> `Default::default()`), 506 (`uri.authority().is_some()` guard -> `true`) and 528 (`>` to `>=` in `remove_dot_segments`); `guard.rs` line 77 (`||` to `&&` in `private_v6`) and 188 (`is_private(..)` guard -> `true`). The two `lib.rs` timeouts (`ClientBuilder::read_timeout`, `ClientBuilder::build` -> `Default::default()`) are unchanged.
 
 **Tests added** for `hyper_adapter.rs`: `the_adapter_says_its_id_and_what_it_can_do`,
 `a_proxy_with_the_private_guard_needs_the_caller_to_say_what_the_guard_judges`, `an_https_url_is_tried_when_https_is_compiled_in`,
@@ -98,16 +104,45 @@ neither file's tests changed, so this does not move their numbers. `proxy.rs` ha
   to, and the platform set read into, a `rustls::ClientConfig` that does not say which roots it holds, and on a machine with a platform store
   both choices build. Not observable without a handshake against a server certified by one set and not the other.
 
-**Tests written, not yet re-run through cargo-mutants:** thirteen in `lib.rs` (builder setters, secret headers, replayable bodies, the
-redirect rules, `Location` resolution, `into_body`/`bytes`) and two in `guard.rs` (the address ranges next to the private ones,
-`PrivateAddress`'s text, `poll_ready` of both guards). Four `lib.rs` mutants were judged equivalent or unobservable and have no test:
-`Client::builder` (line 75, the body is `ClientBuilder::default()`), line 482 (`||` to `&&`, the `Uri` parse rejects the same input),
-line 528 (`>` to `>=`, the popped empty segment is added back) and line 506 (a match guard that needs a scheme without an authority, which
-does not parse); and one `guard.rs` mutant: `GuardConnector::call` line 188 (match guard forced to `true`), which needs a connection that
-really reaches a public address. Also `guard.rs` line 77 (`||` to `&&` between `is_unspecified` and `is_loopback`) is equivalent: `::` and
-`::1` are caught by the next clause.
+**Re-run results (2026-12-20, cargo-mutants 27.1.0, `-j 1`, `--features https`).** Thirteen tests in `lib.rs` and three in `guard.rs`, and the
+`proxy.rs` tests, are now measured by the re-runs in the table. Line 482 (`||` to `&&` in `lib.rs`) is now caught, so it is no longer listed.
+
+Missed, judged equivalent or unobservable, one reason each:
+- `lib.rs:75` `Client::builder` -> `Default::default()`: the real body is `ClientBuilder::default()`, so the result is the same value.
+- `lib.rs:506` `uri.authority().is_some()` guard -> `true` in `resolve_location`: it needs a URI with a scheme and no authority, which `Uri` does not parse.
+- `lib.rs:528` `>` to `>=` in `remove_dot_segments`: the empty segment it then pops is added back, so the path is the same.
+- `guard.rs:77` `||` to `&&` between `is_unspecified` and `is_loopback` in `private_v6`: `::` and `::1` are caught by the next clauses.
+- `guard.rs:188` match guard -> `true` in `GuardConnector::call`: it needs a connection that really reaches a public address.
+- `proxy.rs:142` `|` to `^` in `base64`: the three input bytes are shifted to different bit positions, so no bit is set in two operands.
+- `proxy.rs:143` `|` to `^` in `base64`: same reason, the next pair of shifted bytes.
+
+Timeouts (baseline of the unmutated tests: 3 s of test time after the build; cargo-mutants auto-set the per-mutant timeout to 20 s in all three runs). A timeout is
+**not an assertion kill**; it counts as detected only where the mutant makes a loop or counter never end and the baseline never hangs:
+- `lib.rs:173` `ClientBuilder::read_timeout` -> `Default::default()` and `lib.rs:225` `ClientBuilder::build` -> `Ok(Default::default())`: both ran the full 20 s. The cause was not
+  traced, so they stay "timeout, cause unknown" and are not counted as caught.
+- `proxy.rs:131` `+=` to `*=` in `percent_decode`: the index stays at 0, so the loop never ends; the baseline never hangs. A test that runs the
+  decode on a thread and fails after 5 s (`percent_decode_ends_on_bounded_input`) is added so this fails fast instead of hanging; not re-run through cargo-mutants yet.
+
+### `httpant-server` `edge.rs` (measured 2026-12-20, features `tls,http2,axum,poem,salvo`)
+
+31 mutants: 4 missed, 22 caught, 5 unviable (first run, main's tests). Missed, by name:
+- `edge.rs:52` `Display for BadProxy::fmt` -> `Ok(Default::default())`: test written (`the_refusal_names_the_text_and_shows_an_example`), rerun not done, kill unconfirmed.
+- `edge.rs:78` `>` to `>=` in `TrustedProxies::network`: test written (`a_prefix_as_long_as_the_address_is_allowed_and_one_more_is_not`), rerun not done, kill unconfirmed.
+- `edge.rs:122` delete the `(V6, V6)` arm in `in_network`: test written (`ipv6_networks_match_on_their_prefix`), rerun not done, kill unconfirmed.
+- `edge.rs:65` `TrustedProxies::none` -> `Default::default()`: equivalent, the real body is `Self::default()`.
+
+### `httpant-server` `lib.rs` (measured 2026-12-20, features `tls,http2,axum,poem,salvo`)
+
+44 mutants: 13 missed, 28 caught, 3 unviable (first run, main's tests). Tests are written for all 13 and pass on unmutated code (81 lib tests pass);
+**rerun queued, kills unconfirmed**. By name:
+- `require_h2c` -> `Ok(())` (:117): `h2c_is_asked_only_of_an_adapter_that_declares_it`, with a fake adapter that only declares capabilities.
+- `require_local_handlers` -> `Ok(())` (:128) and `==` to `!=` (:128): `local_handlers_are_given_only_to_an_adapter_that_declares_them`.
+- `Server::with_adapter`, a deleted match arm for each of `axum`, `actix-web` (two arms: built and not built), `poem`, `salvo`, `warp` (two arms) (:190-206):
+  `every_listed_adapter_id_is_known_to_with_adapter` (a deleted arm falls through to `UnknownAdapter`).
+- `Server::shutdown_grace` (:285) and `no_shutdown_grace` (:291) -> `Default::default()`: `the_shutdown_grace_is_kept_as_given`.
+- `Server::local_route` (:332) -> `Default::default()`: `a_local_route_is_recorded`.
 
 ### Not run yet
 
-`edge.rs` (31), `lib.rs` (44), `salvo_adapter.rs` (39) in `httpant-server`, and `httpant-core/src/router.rs` (75). One file per run,
-`-j 1`, as above. Their counts, and the `httpant-client` re-runs marked "run queued", go in the next PR.
+`salvo_adapter.rs` (39) in `httpant-server` (queued behind the mutation slots), and `httpant-core/src/router.rs` (75, queued). One file per run,
+`-j 1`, as above. Their counts go in the next PR.

@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.11] - 2026-12-20
+
+httpant-client: tests for the `proxy.rs` misses found by cargo-mutants (error text and cause, `Debug` without credentials, readiness of the routed connector, plain `http://` refused when a proxy is set, percent-decoding); `docs/MUTATION.md` gains the `proxy.rs` counts. No library code changes.
+
 ## [0.10.10] - 2026-12-19
 
 No library code changed. `docs/MUTATION.md` records the `hyper_adapter.rs` counts (24 missed to 6, the six named) and marks the `lib.rs`, `guard.rs` and `proxy.rs` re-runs as queued with no counts.

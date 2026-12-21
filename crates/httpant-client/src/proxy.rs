@@ -281,4 +281,137 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
+
+    #[test]
+    fn percent_escapes_are_decoded_one_by_one() {
+        assert_eq!(percent_decode("a%20b%41c").unwrap(), "a bAc");
+        assert_eq!(percent_decode("plain").unwrap(), "plain");
+        assert_eq!(percent_decode("%41%42%43").unwrap(), "ABC");
+        assert!(percent_decode("%4").is_err());
+    }
+
+    #[test]
+    fn percent_decode_ends_on_bounded_input() {
+        // A loop that never advances would hang the whole test run; run it on a thread and fail after a bound instead.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(percent_decode("a%41b%42c"));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("percent_decode did not finish in 5 s");
+        assert_eq!(got.unwrap(), "aAbBc");
+    }
+
+    #[test]
+    fn the_error_shows_its_message_and_keeps_its_cause() {
+        let plain = ProxyError::new("no good");
+        assert_eq!(plain.to_string(), "no good");
+        assert!(std::error::Error::source(&plain).is_none());
+        let inner: BoxError = "inner cause".into();
+        let with = ProxyError {
+            message: "outer".into(),
+            source: Some(inner),
+        };
+        assert_eq!(with.to_string(), "outer");
+        let cause = std::error::Error::source(&with).expect("the cause stays in the chain");
+        assert_eq!(cause.to_string(), "inner cause");
+    }
+
+    #[test]
+    fn debug_of_a_target_says_only_whether_credentials_are_held() {
+        let with = format!("{:?}", parse("http://u:p@proxy.example").unwrap());
+        let without = format!("{:?}", parse("http://proxy.example").unwrap());
+        assert!(
+            with.contains("ProxyTarget") && with.contains("credentials: true"),
+            "{with}"
+        );
+        assert!(without.contains("credentials: false"), "{without}");
+    }
+
+    #[cfg(feature = "https")]
+    mod routed {
+        use super::*;
+        use hyper_util::rt::TokioIo;
+        use std::task::Poll;
+
+        /// A connector that is not ready on its first poll and hands out an already-closed stream.
+        #[derive(Clone, Default)]
+        struct Fake {
+            polled: bool,
+        }
+
+        impl Service<Uri> for Fake {
+            type Response = TokioIo<tokio::io::DuplexStream>;
+            type Error = std::io::Error;
+            type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+                if self.polled {
+                    Poll::Ready(Ok(()))
+                } else {
+                    self.polled = true;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }
+
+            fn call(&mut self, _dst: Uri) -> Self::Future {
+                let (a, _b) = tokio::io::duplex(64);
+                std::future::ready(Ok(TokioIo::new(a)))
+            }
+        }
+
+        fn poll_once<S: Service<Uri>>(s: &mut S) -> Poll<Result<(), S::Error>> {
+            let mut cx = Context::from_waker(std::task::Waker::noop());
+            s.poll_ready(&mut cx)
+        }
+
+        #[test]
+        fn without_a_proxy_readiness_is_the_connectors_own() {
+            let mut r = Routed::new(Fake::default(), None);
+            assert!(poll_once(&mut r).is_pending());
+            assert!(poll_once(&mut r).is_ready());
+        }
+
+        #[test]
+        fn with_a_proxy_readiness_is_the_tunnels_own() {
+            let mut r = Routed::new(
+                Fake::default(),
+                Some(parse("http://proxy.example:3128").unwrap()),
+            );
+            assert!(poll_once(&mut r).is_pending());
+            assert!(poll_once(&mut r).is_ready());
+        }
+
+        #[tokio::test]
+        async fn a_plain_http_address_is_refused_before_any_proxy_connection() {
+            let mut r = Routed::new(
+                Fake::default(),
+                Some(parse("http://proxy.example:3128").unwrap()),
+            );
+            let err = r
+                .call("http://target.example/".parse().unwrap())
+                .await
+                .expect_err("refused");
+            assert!(err.to_string().contains("plain http://"), "{err}");
+        }
+
+        #[tokio::test]
+        async fn an_https_address_goes_to_the_tunnel_and_its_failure_keeps_the_cause() {
+            let mut r = Routed::new(
+                Fake::default(),
+                Some(parse("http://proxy.example:3128").unwrap()),
+            );
+            let err = r
+                .call("https://target.example/".parse().unwrap())
+                .await
+                .expect_err("the closed stream cannot tunnel");
+            assert!(
+                err.to_string().contains("could not open the tunnel"),
+                "{err}"
+            );
+            assert!(std::error::Error::source(&*err).is_some());
+        }
+    }
 }

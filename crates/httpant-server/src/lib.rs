@@ -437,6 +437,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use httpant_core::BoxFuture;
 
     #[test]
     fn a_server_says_which_adapter_it_runs_on() {
@@ -472,6 +473,116 @@ mod tests {
             err.to_string(),
             "adapter `axum` is not compiled in: enable the `axum` feature"
         );
+    }
+
+    /// An adapter that only declares things; it is never started.
+    struct Declares {
+        h2c: httpant_core::Support,
+        local_handlers: httpant_core::Support,
+    }
+
+    impl ServerAdapter for Declares {
+        fn id(&self) -> &'static str {
+            "declares"
+        }
+
+        fn capabilities(&self) -> httpant_core::Capabilities {
+            let mut c = httpant_core::Capabilities::default();
+            c.h2c = self.h2c;
+            c.local_handlers = self.local_handlers;
+            c
+        }
+
+        fn serve(
+            &self,
+            _svc: BoxService,
+            _opts: ServeOptions,
+        ) -> BoxFuture<'_, Result<RunningServer>> {
+            Box::pin(async { unreachable!("this adapter is never started") })
+        }
+    }
+
+    #[test]
+    fn h2c_is_asked_only_of_an_adapter_that_declares_it() {
+        use httpant_core::Support::{No, Yes};
+        assert!(
+            require_h2c(&Declares {
+                h2c: Yes,
+                local_handlers: No
+            })
+            .is_ok()
+        );
+        let err = require_h2c(&Declares {
+            h2c: No,
+            local_handlers: Yes,
+        })
+        .expect_err("h2c is not declared");
+        assert!(
+            matches!(
+                err,
+                Error::H2cNotSupported {
+                    adapter: "declares"
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn local_handlers_are_given_only_to_an_adapter_that_declares_them() {
+        use httpant_core::Support::{No, Yes};
+        assert!(
+            require_local_handlers(&Declares {
+                h2c: No,
+                local_handlers: Yes
+            })
+            .is_ok()
+        );
+        let err = require_local_handlers(&Declares {
+            h2c: Yes,
+            local_handlers: No,
+        })
+        .expect_err("local handlers are not declared");
+        assert!(
+            matches!(
+                err,
+                Error::LocalHandlersNotSupported {
+                    adapter: "declares"
+                }
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn every_listed_adapter_id_is_known_to_with_adapter() {
+        for id in ADAPTER_IDS {
+            match Server::with_adapter(id) {
+                Ok(server) => assert_eq!(server.adapter_id(), *id),
+                Err(Error::AdapterNotCompiledIn { id: named }) => assert_eq!(named, *id),
+                Err(other) => panic!("`{id}` is listed but with_adapter said: {other}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_shutdown_grace_is_kept_as_given() {
+        assert_eq!(Server::new().grace, None);
+        let secs = Duration::from_secs(7);
+        assert_eq!(Server::new().shutdown_grace(secs).grace, Some(Some(secs)));
+        assert_eq!(Server::new().no_shutdown_grace().grace, Some(None));
+        assert_eq!(
+            Server::new().shutdown_grace(secs).no_shutdown_grace().grace,
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn a_local_route_is_recorded() {
+        let server = Server::new();
+        assert!(server.local.is_empty());
+        let server = server.local_route(Method::GET, "/here", || || async { "here" });
+        assert_eq!(server.local.len(), 1);
     }
 
     #[test]
