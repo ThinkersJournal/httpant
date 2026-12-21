@@ -1704,8 +1704,9 @@ mod tests {
                 (Some("json"), "json"),
                 (None, "none"),
             ] {
-                let res = get(ct, br#"{"count":3}"#).await;
+                let res = get(ct, br#"{"count":3,"note":"hunter2"}"#).await;
                 let err = res.json::<Count>().await.unwrap_err();
+                assert!(!err.to_string().contains("hunter2"), "{err}");
                 match err {
                     Error::NotJson { content_type } => assert_eq!(content_type, shown),
                     other => panic!("{ct:?}: {other}"),
