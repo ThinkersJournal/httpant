@@ -1,3 +1,3 @@
 kind: tests and docs only
 ---
-httpant-server: integration tests for the salvo adapter's request counting at shutdown, a zero header timeout and the framing headers (misses found by cargo-mutants); `docs/MUTATION.md` gains the `salvo_adapter.rs` counts. No library code changes.
+Tests for the cargo-mutants misses in `httpant-server` (the salvo adapter's request counting, zero header timeout and framing headers; `Server` builder and `with_adapter`) and `httpant-core` (`Router` methods, rest captures, the `Allow` list, a bounded decode test); `docs/MUTATION.md` gains the `edge.rs`, `lib.rs`, `salvo_adapter.rs` and `router.rs` sections and the rerun counts by name; README says how the client sends a JSON body; fresh-eyes trial 7. No library code changes.
