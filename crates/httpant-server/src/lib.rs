@@ -585,6 +585,54 @@ mod tests {
         assert_eq!(server.local.len(), 1);
     }
 
+    #[cfg(not(feature = "actix-web"))]
+    #[test]
+    fn actix_web_without_its_feature_says_which_feature_to_enable() {
+        let err = Server::with_adapter("actix-web")
+            .err()
+            .expect("actix-web is not compiled in");
+        assert_eq!(
+            err.to_string(),
+            "adapter `actix-web` is not compiled in: enable the `actix-web` feature"
+        );
+    }
+
+    #[cfg(not(feature = "poem"))]
+    #[test]
+    fn poem_without_its_feature_says_which_feature_to_enable() {
+        let err = Server::with_adapter("poem")
+            .err()
+            .expect("poem is not compiled in");
+        assert_eq!(
+            err.to_string(),
+            "adapter `poem` is not compiled in: enable the `poem` feature"
+        );
+    }
+
+    #[cfg(not(feature = "salvo"))]
+    #[test]
+    fn salvo_without_its_feature_says_which_feature_to_enable() {
+        let err = Server::with_adapter("salvo")
+            .err()
+            .expect("salvo is not compiled in");
+        assert_eq!(
+            err.to_string(),
+            "adapter `salvo` is not compiled in: enable the `salvo` feature"
+        );
+    }
+
+    #[cfg(not(feature = "warp"))]
+    #[test]
+    fn warp_without_its_feature_says_which_feature_to_enable() {
+        let err = Server::with_adapter("warp")
+            .err()
+            .expect("warp is not compiled in");
+        assert_eq!(
+            err.to_string(),
+            "adapter `warp` is not compiled in: enable the `warp` feature"
+        );
+    }
+
     #[test]
     fn the_hyper_adapter_declares_what_it_does_not_do() {
         let c = HyperAdapter.capabilities();

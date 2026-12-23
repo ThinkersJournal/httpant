@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.12] - 2026-12-22
+
+Tests for the cargo-mutants misses in `httpant-server` (the salvo adapter's request counting, zero header timeout and framing headers; `Server` builder and `with_adapter`) and `httpant-core` (`Router` methods, rest captures, the `Allow` list, a bounded decode test); `docs/MUTATION.md` gains the `edge.rs`, `lib.rs`, `salvo_adapter.rs` and `router.rs` sections and the rerun counts by name; README says how the client sends a JSON body; fresh-eyes trial 7. No library code changes.
+
 ## [0.10.11] - 2026-12-20
 
 httpant-client: tests for the `proxy.rs` misses found by cargo-mutants (error text and cause, `Debug` without credentials, readiness of the routed connector, plain `http://` refused when a proxy is set, percent-decoding); `docs/MUTATION.md` gains the `proxy.rs` counts. No library code changes.
