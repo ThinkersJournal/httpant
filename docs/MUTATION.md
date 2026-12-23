@@ -140,7 +140,7 @@ Still missed in that run: the seven deleted match arms of `Server::with_adapter`
 which lists only the adapters compiled in, so an arm that serves an adapter that is off, or an arm that only exists when its feature is off, was never reached. Five of the seven are arms that
 this feature set compiles out (`#[cfg(not(feature = "axum"))]`, `"poem"`, `"salvo"`, and the `#[cfg(feature = "actix-web")]` and `"warp"` arms), so no test could see them in this run. The other two (`:194`, `:206`: "not compiled in" for
 `actix-web` and `warp`) are compiled and had no test. Tests are added now for every adapter whose feature is off (`<id>_without_its_feature_says_which_feature_to_enable`, for `actix-web`, `poem`, `salvo`, `warp`; `axum` had one); they pass in a default-features build.
-**Reruns of `with_adapter` mutants with default features and with the feature set above: see the next paragraph (filled in when they print).**
+**Tests written, rerun queued (once with default features, once with the feature set above), kills unconfirmed.**
 
 ### `httpant-server` `salvo_adapter.rs` (measured 2026-12-21, features `tls,http2,axum,poem,salvo`)
 
