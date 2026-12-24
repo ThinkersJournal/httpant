@@ -120,7 +120,7 @@ async fn main() -> httpant::Result<()> {
 
 The client sends and reads JSON too: `.json(&value)` writes the body and sets `Content-Type: application/json` (unless you set one), and
 `.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
-limit (`json_limited` sets it) or one that does not fit `T` is an error that says which; none of them echoes the body. `T` derives
+limit (`json_limited` sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
 `serde::Deserialize` (`cargo add serde --features derive`).
 
 ```rust
