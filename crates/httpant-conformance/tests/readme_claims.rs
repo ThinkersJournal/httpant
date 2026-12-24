@@ -339,11 +339,7 @@ async fn the_private_address_guard_and_the_proxy_acknowledgement_behave_as_writt
         .send()
         .await
         .expect_err("loopback must be refused");
-    assert!(
-        matches!(err, Error::PrivateAddress { .. })
-            || format!("{err}").to_lowercase().contains("address"),
-        "unexpected: {err}"
-    );
+    assert!(matches!(err, Error::PrivateAddress { .. }), "unexpected: {err}");
     assert!(
         Client::builder()
             .proxy("http://127.0.0.1:3128")
