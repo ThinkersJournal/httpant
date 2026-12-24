@@ -192,8 +192,8 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 
 ## Status
 
-Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: see `rust-version` in `Cargo.toml`; the
-`salvo` feature needs a newer compiler than the default build (1.95 at the current lockfile; cargo says which); the others, TLS and the https client build on the minimum.
+Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI builds the default build on it). No feature
+needs a newer compiler than that.
 [CHANGELOG](https://github.com/ThinkersJournal/httpant/blob/main/CHANGELOG.md), [design](https://github.com/ThinkersJournal/httpant/blob/main/docs/HTTPANT-DESIGN.md),
 [security policy](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
 
