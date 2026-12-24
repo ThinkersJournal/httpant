@@ -375,7 +375,10 @@ fn the_unknown_adapter_message_is_the_readme_one() {
         text.starts_with("unknown adapter `nonexistent`: use one of ["),
         "{text}"
     );
-    assert!(text.contains("\"hyper\""), "{text}");
+    // "it lists the ids this build has": this crate builds every adapter, so every id is in the list.
+    for id in IDS {
+        assert!(text.contains(&format!("\"{id}\"")), "{id} missing from: {text}");
+    }
 }
 
 /// "`shutdown()` waits 30 s for requests in flight, then ends them": the default, waited out for real. A handler that never finishes holds one

@@ -812,3 +812,23 @@ async fn the_cert_source_is_asked_once_per_handshake() {
         server.shutdown().await.unwrap();
     }
 }
+
+/// README: "warp serves behind an edge that terminates it, and refuses a TLS acceptor by name instead of serving in clear". The real warp
+/// adapter (`an_adapter_that_cannot_terminate_tls_is_refused_never_served_in_clear` uses a stand-in).
+#[cfg(feature = "warp")]
+#[tokio::test]
+async fn warp_refuses_a_tls_acceptor_by_name_and_never_serves_in_clear() {
+    let err = Server::with_adapter("warp")
+        .unwrap()
+        .tls(TlsAcceptor::new(FixedCert::new(make_cert("localhost").cert)))
+        .bind("127.0.0.1:0")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, httpant_core::Error::TlsNotSupported { adapter: "warp" }),
+        "{err}"
+    );
+    // Control: the same server without an acceptor binds (so the refusal is about TLS, not about warp).
+    let plain = Server::with_adapter("warp").unwrap().bind("127.0.0.1:0").await.unwrap();
+    plain.shutdown().await.unwrap();
+}
