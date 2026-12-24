@@ -137,8 +137,9 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-To run the same program on axum, add the feature (`cargo add httpant --features axum`) and change only the id. The request is served by axum; the
-client and the handler are the same. Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
+To run the same program on axum, take two steps: add the feature (`cargo add httpant --features axum`) and change the id in the code. The request is
+served by axum; the client and the handler are the same. `Server::adapter_id()` says which library a server will run on (it is how a start-up log can
+show the id that came from your settings). Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
 and the same program is run, with axum on, by a test in `crates/httpant-conformance/tests/readme_claims.rs`:
 
 ```rust,no_run
@@ -146,6 +147,7 @@ use httpant::{Client, Server};
 #[tokio::main]
 async fn main() -> httpant::Result<()> {
     let app = Server::with_adapter("axum")?.get("/", || async { "hello" });
+    assert_eq!(app.adapter_id(), "axum");
     let server = app.bind("127.0.0.1:0").await?;
     let url = format!("http://{}/", server.addr());
     let text = Client::new().get(url).send().await?.text().await?;

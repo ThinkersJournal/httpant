@@ -375,3 +375,10 @@ A fresh `sonnet` subagent, given only `README.md` (the text of `origin/main` at 
 
 Its notes, for the README owner: the README never said how the client sends JSON (it pointed to the guide), never showed the `Json<T>` closure form, and did not say the handler's type needs `serde` with `derive`. All three are now one sentence in the README (this change). `Server::with_adapter("axum")` with the feature on worked as the README's comment on the `"hyper"` example implied. Whether the client should have a `.json()` method is a question for the owner, not decided here.
 Still untried, because the README has no code for them: `Form<T>`, `State<T>`, server TLS/`CertSource`, adapters other than axum.
+
+## Run 10 (2026-12-24): a request served through a non-hyper adapter (axum), on the branch before it is published
+
+A fresh `sonnet` subagent, README only (the "Choose the web library" section had no non-hyper example before this branch; `lane/readme-axum` at `0ebcee5` added one), told not to build; it wrote `Cargo.toml` and `src/main.rs` (path dependency, feature `axum`) and I built and ran it once. Task: `GET /hello` answered "hi" through axum, fetched by httpant's client, print the status and body and which web library runs.
+**Result: 0 compile errors; the program printed `status: 200 OK` and `body: hi`** (my run, 11:37Z). It printed nothing for "which library": the README did not say how, though `Server::adapter_id()` exists. Fixed: the README now says it and the example asserts it (the conformance test `the_readme_axum_program_serves_hello_through_axum` asserts the same).
+Its guesses, one line each: status printed with `{}` (works: `200 OK`); "status text" read as the status line; port 0 and `server.addr()` copied from the first example; `server.shutdown().await` as the tail copied from the guide example; tokio `"1"` and edition 2021 from nothing in the README (compiled). Misleading: "change only the id" hid that the feature is a separate step (reworded to "two steps"). The adapter_id guess is the only behaviour it could not make; none of the others changed behaviour.
+
