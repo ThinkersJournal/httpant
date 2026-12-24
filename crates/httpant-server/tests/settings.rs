@@ -213,3 +213,18 @@ async fn h2c_from_settings_on_an_adapter_that_cannot_serve_it_is_a_named_error()
         "{err}"
     );
 }
+
+/// README: "The id can come from your settings instead of your code": a settings file naming an adapter makes the server run on that one,
+/// for every adapter this build has (not only a check that the id is accepted).
+#[test]
+fn an_adapter_named_in_the_settings_is_the_one_the_server_runs_on() {
+    for id in ADAPTERS {
+        let server = Server::new()
+            .apply(&settings(&format!(r#"{{"adapter": "{id}"}}"#)))
+            .expect("a known id");
+        assert_eq!(server.adapter_id(), *id);
+    }
+    // Control: with no adapter in the settings the server stays on hyper.
+    let plain = Server::new().apply(&settings("{}")).unwrap();
+    assert_eq!(plain.adapter_id(), "hyper");
+}

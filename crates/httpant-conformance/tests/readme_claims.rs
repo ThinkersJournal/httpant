@@ -523,3 +523,64 @@ async fn the_smaller_of_the_server_limit_and_the_handler_limit_applies() {
         let _ = server.shutdown().await;
     }
 }
+
+/// README "Raise or remove a limit with one call, in code that says so": a 3 MiB body is refused under the default 2 MiB limit and read in
+/// full once the one limit is raised to 4 MiB (a second server, same handler).
+#[tokio::test]
+async fn one_call_raises_a_limit_and_the_new_value_takes_effect() {
+    const THREE_MIB: usize = 3 * 1024 * 1024;
+    for (raised, want) in [(false, 413u16), (true, 200)] {
+        let mut server = Server::new();
+        if raised {
+            server = server.limits(Limits::default().max_body_bytes(4 * 1024 * 1024));
+        }
+        let server = server
+            .post("/size", |req: Request| async move {
+                req.into_body().bytes(8 * 1024 * 1024).await.map(|b| b.len().to_string())
+            })
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let res = Client::new()
+            .post(format!("http://{}/size", server.addr()))
+            .body(vec![b'x'; THREE_MIB])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status().as_u16(), want, "raised: {raised}");
+        if raised {
+            assert_eq!(res.text().await.unwrap(), THREE_MIB.to_string());
+        }
+        let _ = server.shutdown().await;
+    }
+}
+
+/// README: the client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list. The
+/// `X-Forwarded-Proto` half (the `-For` half is `a_forwarded_for_header_is_ignored_unless_the_peer_is_listed`).
+#[tokio::test]
+async fn a_forwarded_proto_header_is_ignored_unless_the_peer_is_listed() {
+    async fn scheme(req: Request) -> String {
+        match req.extensions().get::<Origin>() {
+            Some(o) => format!("{:?}", o.scheme),
+            None => "none".to_owned(),
+        }
+    }
+    for (listed, want) in [(false, "Http"), (true, "Https")] {
+        let mut server = Server::new();
+        if listed {
+            server = server.trusted_proxies(TrustedProxies::none().address("127.0.0.1".parse().unwrap()));
+        }
+        let server = server.get("/", scheme).bind("127.0.0.1:0").await.unwrap();
+        let said = Client::new()
+            .get(format!("http://{}/", server.addr()))
+            .header("x-forwarded-proto", "https")
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(said, want, "peer listed: {listed}");
+        let _ = server.shutdown().await;
+    }
+}
