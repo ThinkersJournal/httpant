@@ -220,39 +220,106 @@ mod tests {
         assert!(!body.contains("hunter2"));
     }
 
-    #[test]
-    fn every_error_variant_has_a_status_and_ends_with_advice() {
-        let all = [
+    /// One of every variant. The `match` below has no wildcard, so adding a variant to `Error` stops this test compiling until the new one is
+    /// listed here and so held to the README's "every `httpant::Error` prints as a sentence that ends with what to do next".
+    fn every_variant() -> Vec<Error> {
+        let all = vec![
             Error::BodyTooLarge { limit: 1 },
             Error::BodyTimeout {
                 idle: std::time::Duration::from_secs(1),
             },
-            Error::Body("x".into()),
-            Error::NotUtf8,
-            Error::AdapterNotCompiledIn {
-                id: "rocket".into(),
-            },
-            Error::Io(std::io::Error::other("x")),
-            Error::UnknownAdapter {
-                id: "x".into(),
-                available: vec!["hyper"],
-            },
-            Error::H2cNotSupported { adapter: "x" },
-            Error::LocalHandlersNotSupported { adapter: "x" },
             Error::ConnectionLimitTooHigh {
                 wanted: 1,
                 needed: 2,
                 available: 1,
             },
+            Error::Body("x".into()),
+            Error::NotUtf8,
+            Error::Io(std::io::Error::other("x")),
+            Error::UnknownAdapter {
+                id: "x".into(),
+                available: vec!["hyper"],
+            },
+            Error::AdapterNotCompiledIn { id: "rocket".into() },
+            Error::InvalidUrl {
+                url: "x".into(),
+                reason: "y",
+            },
+            Error::InvalidHeader { name: "x".into() },
+            Error::UnsupportedScheme {
+                scheme: "ftp".into(),
+                adapter: "x",
+            },
+            Error::TlsNotSupported { adapter: "x" },
+            Error::H2cNotSupported { adapter: "x" },
+            Error::LocalHandlersNotSupported { adapter: "x" },
+            Error::SchemeNotCompiledIn {
+                scheme: "https".into(),
+                feature: "https",
+            },
+            Error::PrivateAddress {
+                address: std::net::Ipv4Addr::LOCALHOST.into(),
+            },
+            Error::TlsHandshake("x".into()),
+            Error::Tls("x".into()),
+            Error::Proxy("x".into()),
+            Error::Redirect("x".into()),
+            Error::Timeout(std::time::Duration::from_secs(1)),
+            Error::ConnectTimeout(std::time::Duration::from_secs(1)),
+            Error::ReadTimeout(std::time::Duration::from_secs(1)),
+            Error::Request("x".into()),
         ];
-        for e in all {
+        // Exhaustive on purpose: no `_` arm.
+        for e in &all {
+            match e {
+                Error::BodyTooLarge { .. }
+                | Error::BodyTimeout { .. }
+                | Error::ConnectionLimitTooHigh { .. }
+                | Error::Body(_)
+                | Error::NotUtf8
+                | Error::Io(_)
+                | Error::UnknownAdapter { .. }
+                | Error::AdapterNotCompiledIn { .. }
+                | Error::InvalidUrl { .. }
+                | Error::InvalidHeader { .. }
+                | Error::UnsupportedScheme { .. }
+                | Error::TlsNotSupported { .. }
+                | Error::H2cNotSupported { .. }
+                | Error::LocalHandlersNotSupported { .. }
+                | Error::SchemeNotCompiledIn { .. }
+                | Error::PrivateAddress { .. }
+                | Error::TlsHandshake(_)
+                | Error::Tls(_)
+                | Error::Proxy(_)
+                | Error::Redirect(_)
+                | Error::Timeout(_)
+                | Error::ConnectTimeout(_)
+                | Error::ReadTimeout(_)
+                | Error::Request(_) => {}
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn every_error_variant_has_a_status_and_ends_with_advice() {
+        // The last clause (after the last `; ` or `: `) must open with an action. These are the verbs the messages use.
+        const ACTIONS: &[&str] = &[
+            "raise", "use", "enable", "check", "read", "send", "ask", "leave", "treat", "lower", "fetch", "remove", "stream",
+            "adjust", "write", "build", "terminate",
+        ];
+        for e in every_variant() {
             assert!(
                 e.status().is_client_error() || e.status().is_server_error(),
-                "{e}"
+                "{e:?}"
             );
+            let text = e.to_string();
+            // A clause break is `; ` or `: ` (the `://` in a URL is not one).
+            let cut = [text.rfind("; "), text.rfind(": ")].into_iter().flatten().max();
+            let last = cut.map_or(text.as_str(), |i| &text[i + 2..]);
             assert!(
-                e.to_string().contains(':') || e.to_string().contains(';'),
-                "no advice in: {e}"
+                ACTIONS.iter().any(|a| last.starts_with(a)),
+                "{e:?} does not end with what to do next: {text}"
             );
         }
         assert_eq!(
