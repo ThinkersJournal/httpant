@@ -634,17 +634,32 @@ mod tests {
         #[test]
         fn the_default_roots_are_the_bundled_mozilla_set_and_the_os_store_is_opt_in() {
             let bundled_len = webpki_roots::TLS_SERVER_ROOTS.len();
-            assert!(bundled_len > 100, "the dependency's own list is not empty: {bundled_len}");
+            assert!(
+                bundled_len > 100,
+                "the dependency's own list is not empty: {bundled_len}"
+            );
             let default = tls::root_store(RootStore::default(), &[]).unwrap();
             assert_eq!(RootStore::default(), RootStore::Bundled);
-            assert_eq!(default.len(), bundled_len, "the default is not the bundled set");
+            assert_eq!(
+                default.len(),
+                bundled_len,
+                "the default is not the bundled set"
+            );
             let mut native = rustls::RootCertStore::empty();
-            let _ = native.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+            let _ =
+                native.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
             if !native.is_empty() {
                 let os = tls::root_store(RootStore::Os, &[]).unwrap();
-                assert_eq!(os.len(), native.len(), "Os holds more or less than the platform gave");
+                assert_eq!(
+                    os.len(),
+                    native.len(),
+                    "Os holds more or less than the platform gave"
+                );
                 let both = tls::root_store(RootStore::Both, &[]).unwrap();
-                assert!(both.len() >= bundled_len.max(native.len()), "Both holds less than either");
+                assert!(
+                    both.len() >= bundled_len.max(native.len()),
+                    "Both holds less than either"
+                );
             }
         }
 
