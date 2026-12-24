@@ -486,3 +486,40 @@ async fn the_readme_axum_program_serves_hello_through_axum() {
         .unwrap();
     assert_eq!(text, "hello");
 }
+
+/// README: "The handler gives its own limit as well; the smaller of the two applies." Server limit 1024, handler limit 64: a 100-byte body is
+/// refused (the handler's limit is the smaller), a 2000-byte body is refused (the server's limit is hit first on a larger handler limit), a
+/// 50-byte body passes. Second server: handler limit 4096 against the same 1024 server limit, where 2000 bytes is refused and 900 passes.
+#[tokio::test]
+async fn the_smaller_of_the_server_limit_and_the_handler_limit_applies() {
+    for (handler_limit, cases) in [
+        (64usize, [(50usize, 200u16), (100, 413)]),
+        (4096, [(900, 200), (2000, 413)]),
+    ] {
+        let mut limits = Limits::default();
+        limits.max_body_bytes = Some(1024);
+        let server = Server::new()
+            .limits(limits)
+            .post("/echo", move |req: Request| async move {
+                req.into_body().text(handler_limit).await
+            })
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let client = Client::new();
+        for (size, want) in cases {
+            let res = client
+                .post(format!("http://{}/echo", server.addr()))
+                .body("x".repeat(size))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status().as_u16(),
+                want,
+                "handler limit {handler_limit}, body {size}"
+            );
+        }
+        let _ = server.shutdown().await;
+    }
+}

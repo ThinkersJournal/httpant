@@ -263,4 +263,46 @@ mod tests {
             "adapter `rocket` is not compiled in: enable the `rocket` feature"
         );
     }
+
+    /// README "A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`,
+    /// `(StatusCode, headers, T)` or a `Result<T, E>` of these": each one, with the status and body it gives. (`(StatusCode, headers, T)`
+    /// is `given_headers_replace_the_bodys_own_and_repeats_are_kept`.)
+    #[tokio::test]
+    async fn every_return_type_the_readme_lists_becomes_the_response_it_says() {
+        let unit = ().into_response();
+        assert_eq!(unit.status(), StatusCode::OK);
+        assert_eq!(text(unit).await, "");
+
+        let status = StatusCode::NO_CONTENT.into_response();
+        assert_eq!(status.status(), StatusCode::NO_CONTENT);
+
+        let s = "static".into_response();
+        assert_eq!((s.status(), text(s).await), (StatusCode::OK, "static".to_owned()));
+
+        let owned = String::from("owned").into_response();
+        assert_eq!((owned.status(), text(owned).await), (StatusCode::OK, "owned".to_owned()));
+
+        let bytes = Bytes::from_static(b"raw").into_response();
+        assert_eq!(bytes.status(), StatusCode::OK);
+        assert_eq!(bytes.headers()[CONTENT_TYPE], "application/octet-stream");
+        assert_eq!(text(bytes).await, "raw");
+
+        let vec = b"vec".to_vec().into_response();
+        assert_eq!(vec.headers()[CONTENT_TYPE], "application/octet-stream");
+        assert_eq!(text(vec).await, "vec");
+
+        let mut made = Response::new(Body::from_bytes("made"));
+        *made.status_mut() = StatusCode::ACCEPTED;
+        let made = made.into_response();
+        assert_eq!((made.status(), text(made).await), (StatusCode::ACCEPTED, "made".to_owned()));
+
+        let pair = (StatusCode::CREATED, "pair").into_response();
+        assert_eq!((pair.status(), text(pair).await), (StatusCode::CREATED, "pair".to_owned()));
+
+        let ok: Result<&'static str, StatusCode> = Ok("fine");
+        let ok = ok.into_response();
+        assert_eq!((ok.status(), text(ok).await), (StatusCode::OK, "fine".to_owned()));
+        let err: Result<&'static str, StatusCode> = Err(StatusCode::IM_A_TEAPOT);
+        assert_eq!(err.into_response().status(), StatusCode::IM_A_TEAPOT);
+    }
 }
