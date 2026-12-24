@@ -466,3 +466,23 @@ async fn a_grace_period_over_thirty_seconds_is_honoured_on_every_adapter() {
         assert_eq!(answer, Ok(200), "{id}: answered {answer:?}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_readme_axum_program_serves_hello_through_axum() {
+    // README "Choose the web library": the same program with the id `"axum"` (the block is `no_run` in the doctests; this runs it).
+    let app = Server::with_adapter("axum")
+        .expect("axum is built into this crate")
+        .get("/", || async { "hello" });
+    assert_eq!(app.adapter_id(), "axum");
+    let server = app.bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", server.addr());
+    let text = Client::new()
+        .get(url)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(text, "hello");
+}

@@ -137,6 +137,23 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
+To run the same program on axum, add the feature (`cargo add httpant --features axum`) and change only the id. The request is served by axum; the
+client and the handler are the same. Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
+and the same program is run, with axum on, by a test in `crates/httpant-conformance/tests/readme_claims.rs`:
+
+```rust,no_run
+use httpant::{Client, Server};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let app = Server::with_adapter("axum")?.get("/", || async { "hello" });
+    let server = app.bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/", server.addr());
+    let text = Client::new().get(url).send().await?.text().await?;
+    assert_eq!(text, "hello");
+    Ok(())
+}
+```
+
 Two different mistakes get two different messages, each ending with what to do. An id that does not exist: ``unknown adapter `nonexistent`: use one of ["hyper"]``
 (it lists the ids this build has). An id that exists but whose feature is off: ``adapter `axum` is not compiled in: enable the `axum` feature``.
 The id can come from your settings instead of your code. To see either message, match on the result (it is an ordinary `Result`, and the error prints with `{}`):
