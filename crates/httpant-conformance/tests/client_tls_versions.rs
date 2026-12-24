@@ -17,7 +17,9 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 /// A server for 127.0.0.1 that speaks only `version`; the PEM of its self-signed certificate and its address.
-async fn only(version: &'static SupportedProtocolVersion) -> (String, Vec<u8>, std::net::SocketAddr) {
+async fn only(
+    version: &'static SupportedProtocolVersion,
+) -> (String, Vec<u8>, std::net::SocketAddr) {
     let key = KeyPair::generate().unwrap();
     let cert = CertificateParams::new(vec!["127.0.0.1".to_owned()])
         .unwrap()
@@ -51,7 +53,9 @@ async fn only(version: &'static SupportedProtocolVersion) -> (String, Vec<u8>, s
                     }
                 }
                 let _ = tls
-                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    )
                     .await;
                 let _ = tls.shutdown().await;
             });
@@ -86,9 +90,18 @@ async fn the_client_reaches_a_tls_1_2_only_server_and_a_tls_1_3_only_server() {
     for (name, version, other) in [("TLS 1.2", tls12, tls13), ("TLS 1.3", tls13, tls12)] {
         let (pem, der, addr) = only(version).await;
         // Control: the server is pinned (the other version is refused) and speaks its own.
-        assert!(handshake(version, &der, addr).await, "{name}: the pinned server should accept its own version");
-        assert!(!handshake(other, &der, addr).await, "{name}: the control server also accepted the other version");
-        let client = Client::builder().add_root_pem(pem.as_bytes()).build().unwrap();
+        assert!(
+            handshake(version, &der, addr).await,
+            "{name}: the pinned server should accept its own version"
+        );
+        assert!(
+            !handshake(other, &der, addr).await,
+            "{name}: the control server also accepted the other version"
+        );
+        let client = Client::builder()
+            .add_root_pem(pem.as_bytes())
+            .build()
+            .unwrap();
         let text = client
             .get(format!("https://{addr}/"))
             .send()

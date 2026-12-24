@@ -799,7 +799,11 @@ async fn the_cert_source_is_asked_once_per_handshake() {
             },
         )
         .await;
-        assert_eq!(asked.load(Ordering::SeqCst), 0, "{id}: asked before any handshake");
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            0,
+            "{id}: asked before any handshake"
+        );
         let c = connector(&[&made.der], false);
         for expected in 1..=3 {
             fetch(&server, &c, "localhost", "").await.unwrap();
@@ -820,15 +824,24 @@ async fn the_cert_source_is_asked_once_per_handshake() {
 async fn warp_refuses_a_tls_acceptor_by_name_and_never_serves_in_clear() {
     let err = Server::with_adapter("warp")
         .unwrap()
-        .tls(TlsAcceptor::new(FixedCert::new(make_cert("localhost").cert)))
+        .tls(TlsAcceptor::new(FixedCert::new(
+            make_cert("localhost").cert,
+        )))
         .bind("127.0.0.1:0")
         .await
         .unwrap_err();
     assert!(
-        matches!(err, httpant_core::Error::TlsNotSupported { adapter: "warp" }),
+        matches!(
+            err,
+            httpant_core::Error::TlsNotSupported { adapter: "warp" }
+        ),
         "{err}"
     );
     // Control: the same server without an acceptor binds (so the refusal is about TLS, not about warp).
-    let plain = Server::with_adapter("warp").unwrap().bind("127.0.0.1:0").await.unwrap();
+    let plain = Server::with_adapter("warp")
+        .unwrap()
+        .bind("127.0.0.1:0")
+        .await
+        .unwrap();
     plain.shutdown().await.unwrap();
 }

@@ -240,7 +240,9 @@ mod tests {
                 id: "x".into(),
                 available: vec!["hyper"],
             },
-            Error::AdapterNotCompiledIn { id: "rocket".into() },
+            Error::AdapterNotCompiledIn {
+                id: "rocket".into(),
+            },
             Error::InvalidUrl {
                 url: "x".into(),
                 reason: "y",
@@ -305,8 +307,23 @@ mod tests {
     fn every_error_variant_has_a_status_and_ends_with_advice() {
         // The last clause (after the last `; ` or `: `) must open with an action. These are the verbs the messages use.
         const ACTIONS: &[&str] = &[
-            "raise", "use", "enable", "check", "read", "send", "ask", "leave", "treat", "lower", "fetch", "remove", "stream",
-            "adjust", "write", "build", "terminate",
+            "raise",
+            "use",
+            "enable",
+            "check",
+            "read",
+            "send",
+            "ask",
+            "leave",
+            "treat",
+            "lower",
+            "fetch",
+            "remove",
+            "stream",
+            "adjust",
+            "write",
+            "build",
+            "terminate",
         ];
         for e in every_variant() {
             assert!(
@@ -315,7 +332,10 @@ mod tests {
             );
             let text = e.to_string();
             // A clause break is `; ` or `: ` (the `://` in a URL is not one).
-            let cut = [text.rfind("; "), text.rfind(": ")].into_iter().flatten().max();
+            let cut = [text.rfind("; "), text.rfind(": ")]
+                .into_iter()
+                .flatten()
+                .max();
             let last = cut.map_or(text.as_str(), |i| &text[i + 2..]);
             assert!(
                 ACTIONS.iter().any(|a| last.starts_with(a)),
@@ -344,10 +364,16 @@ mod tests {
         assert_eq!(status.status(), StatusCode::NO_CONTENT);
 
         let s = "static".into_response();
-        assert_eq!((s.status(), text(s).await), (StatusCode::OK, "static".to_owned()));
+        assert_eq!(
+            (s.status(), text(s).await),
+            (StatusCode::OK, "static".to_owned())
+        );
 
         let owned = String::from("owned").into_response();
-        assert_eq!((owned.status(), text(owned).await), (StatusCode::OK, "owned".to_owned()));
+        assert_eq!(
+            (owned.status(), text(owned).await),
+            (StatusCode::OK, "owned".to_owned())
+        );
 
         let bytes = Bytes::from_static(b"raw").into_response();
         assert_eq!(bytes.status(), StatusCode::OK);
@@ -361,14 +387,23 @@ mod tests {
         let mut made = Response::new(Body::from_bytes("made"));
         *made.status_mut() = StatusCode::ACCEPTED;
         let made = made.into_response();
-        assert_eq!((made.status(), text(made).await), (StatusCode::ACCEPTED, "made".to_owned()));
+        assert_eq!(
+            (made.status(), text(made).await),
+            (StatusCode::ACCEPTED, "made".to_owned())
+        );
 
         let pair = (StatusCode::CREATED, "pair").into_response();
-        assert_eq!((pair.status(), text(pair).await), (StatusCode::CREATED, "pair".to_owned()));
+        assert_eq!(
+            (pair.status(), text(pair).await),
+            (StatusCode::CREATED, "pair".to_owned())
+        );
 
         let ok: Result<&'static str, StatusCode> = Ok("fine");
         let ok = ok.into_response();
-        assert_eq!((ok.status(), text(ok).await), (StatusCode::OK, "fine".to_owned()));
+        assert_eq!(
+            (ok.status(), text(ok).await),
+            (StatusCode::OK, "fine".to_owned())
+        );
         let err: Result<&'static str, StatusCode> = Err(StatusCode::IM_A_TEAPOT);
         assert_eq!(err.into_response().status(), StatusCode::IM_A_TEAPOT);
     }

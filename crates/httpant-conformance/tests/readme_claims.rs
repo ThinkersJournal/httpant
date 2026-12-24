@@ -377,7 +377,10 @@ fn the_unknown_adapter_message_is_the_readme_one() {
     );
     // "it lists the ids this build has": this crate builds every adapter, so every id is in the list.
     for id in IDS {
-        assert!(text.contains(&format!("\"{id}\"")), "{id} missing from: {text}");
+        assert!(
+            text.contains(&format!("\"{id}\"")),
+            "{id} missing from: {text}"
+        );
     }
 }
 
@@ -539,7 +542,10 @@ async fn one_call_raises_a_limit_and_the_new_value_takes_effect() {
         }
         let server = server
             .post("/size", |req: Request| async move {
-                req.into_body().bytes(8 * 1024 * 1024).await.map(|b| b.len().to_string())
+                req.into_body()
+                    .bytes(8 * 1024 * 1024)
+                    .await
+                    .map(|b| b.len().to_string())
             })
             .bind("127.0.0.1:0")
             .await
@@ -571,7 +577,8 @@ async fn a_forwarded_proto_header_is_ignored_unless_the_peer_is_listed() {
     for (listed, want) in [(false, "Http"), (true, "Https")] {
         let mut server = Server::new();
         if listed {
-            server = server.trusted_proxies(TrustedProxies::none().address("127.0.0.1".parse().unwrap()));
+            server = server
+                .trusted_proxies(TrustedProxies::none().address("127.0.0.1".parse().unwrap()));
         }
         let server = server.get("/", scheme).bind("127.0.0.1:0").await.unwrap();
         let said = Client::new()
@@ -593,10 +600,12 @@ fn h2_versions(lock: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut lines = lock.lines();
     while let Some(line) = lines.next() {
-        if line.trim() == "name = \"h2\"" {
-            if let Some(v) = lines.next().and_then(|l| l.trim().strip_prefix("version = \"")) {
-                found.push(v.trim_end_matches('"').to_owned());
-            }
+        if line.trim() == "name = \"h2\""
+            && let Some(v) = lines
+                .next()
+                .and_then(|l| l.trim().strip_prefix("version = \""))
+        {
+            found.push(v.trim_end_matches('"').to_owned());
         }
     }
     found
@@ -608,8 +617,12 @@ fn h2_versions(lock: &str) -> Vec<String> {
 fn no_h2_0_3_is_in_the_lockfile() {
     let control = "[[package]]\nname = \"h2\"\nversion = \"0.3.27\"\n\n[[package]]\nname = \"h2\"\nversion = \"0.4.21\"\n";
     assert_eq!(h2_versions(control), ["0.3.27", "0.4.21"]);
-    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).expect("Cargo.lock");
+    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
+        .expect("Cargo.lock");
     let found = h2_versions(&lock);
     assert!(!found.is_empty(), "no h2 in the lock: the reader is broken");
-    assert!(found.iter().all(|v| v.starts_with("0.4.")), "an h2 other than 0.4 is locked: {found:?}");
+    assert!(
+        found.iter().all(|v| v.starts_with("0.4.")),
+        "an h2 other than 0.4 is locked: {found:?}"
+    );
 }

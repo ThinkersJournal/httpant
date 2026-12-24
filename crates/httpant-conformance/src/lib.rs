@@ -696,6 +696,9 @@ mod tests {
     #[test]
     fn the_crate_docs_name_the_case_count() {
         let head = &include_str!("lib.rs")[..600];
-        assert!(head.contains(&format!("[`CASES`]: {} cases,", CASES.len())), "{head}");
+        assert!(
+            head.contains(&format!("[`CASES`]: {} cases,", CASES.len())),
+            "{head}"
+        );
     }
 }
