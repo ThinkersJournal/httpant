@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! HTTPAnt adapter conformance suite (design `docs/HTTPANT-DESIGN.md`, section 6).
 //!
-//! - [`CASES`]: twenty-four cases, each run over a **real socket** against a [`Subject`] (an adapter), speaking through [`raw`], the suite's own
+//! - [`CASES`]: 26 cases, each run over a **real socket** against a [`Subject`] (an adapter), speaking through [`raw`], the suite's own
 //!   minimal HTTP/1.1 client. The client is deliberately not HTTPAnt, hyper or any adapter, so a defect cannot hide on both ends of a test.
 //! - Every case lists the known-bad [`Mutant`]s it must fail on. [`check_case`] demands both halves: the reference passes **and** every mutant
 //!   fails. A case that passes on its mutant is itself a failing test.
@@ -690,5 +690,12 @@ mod tests {
             let failed: Vec<_> = results.iter().filter(|(_, r)| r.is_err()).collect();
             assert!(failed.is_empty(), "{}: {failed:?}", subject.name());
         }
+    }
+
+    /// The crate docs name the number of cases; it is the length of `CASES`.
+    #[test]
+    fn the_crate_docs_name_the_case_count() {
+        let head = &include_str!("lib.rs")[..600];
+        assert!(head.contains(&format!("[`CASES`]: {} cases,", CASES.len())), "{head}");
     }
 }

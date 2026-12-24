@@ -587,3 +587,29 @@ async fn a_forwarded_proto_header_is_ignored_unless_the_peer_is_listed() {
         let _ = server.shutdown().await;
     }
 }
+
+/// The versions of every `h2` entry in a `Cargo.lock` text.
+fn h2_versions(lock: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lines = lock.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() == "name = \"h2\"" {
+            if let Some(v) = lines.next().and_then(|l| l.trim().strip_prefix("version = \"")) {
+                found.push(v.trim_end_matches('"').to_owned());
+            }
+        }
+    }
+    found
+}
+
+/// README: "no `h2` 0.3 is in this repository's `Cargo.lock`" (actix-web's HTTP/2 is left off). Control: the reader finds an `h2` 0.3 in a
+/// lock text that has one.
+#[test]
+fn no_h2_0_3_is_in_the_lockfile() {
+    let control = "[[package]]\nname = \"h2\"\nversion = \"0.3.27\"\n\n[[package]]\nname = \"h2\"\nversion = \"0.4.21\"\n";
+    assert_eq!(h2_versions(control), ["0.3.27", "0.4.21"]);
+    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).expect("Cargo.lock");
+    let found = h2_versions(&lock);
+    assert!(!found.is_empty(), "no h2 in the lock: the reader is broken");
+    assert!(found.iter().all(|v| v.starts_with("0.4.")), "an h2 other than 0.4 is locked: {found:?}");
+}

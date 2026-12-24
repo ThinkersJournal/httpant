@@ -15,8 +15,8 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-That is the whole program. It prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked.
-It needs the two `cargo add` commands under Install, and it is compiled and run in this repository's CI, so it cannot rot.
+That is the whole program. To try it: `cargo new hello && cd hello`, run the two `cargo add` commands under Install, put the program in `src/main.rs` and `cargo run`.
+`127.0.0.1:0` asks the operating system for a free port, and `server.addr()` is the one it chose. The program prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked. It is compiled and run in this repository's CI, so it cannot rot.
 A handler returns anything that is `IntoResponse` (a `&str` here). `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
 prints (with `{}`) as a sentence that ends with what to do next.
 
@@ -207,7 +207,7 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 - TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge that terminates it, and refuses a TLS acceptor by name
   instead of serving in clear. rocket is not supported: it answers an unknown method such as `PROPFIND` with `400` before a route is tried
   ([measured](https://github.com/ThinkersJournal/httpant/blob/main/docs/ROCKET-PROBE.md)).
-- Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 is the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258).
+- Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 needs the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258), so that feature is left off and no `h2` 0.3 is in this repository's `Cargo.lock` (read 2026-12-24).
 
 ## Status
 
