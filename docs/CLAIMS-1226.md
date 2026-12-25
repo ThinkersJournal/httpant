@@ -9,7 +9,7 @@ Read from `lane/combined-1226` at 14d1c38 (not run for this table; the gate ran 
 | same | guard on: an all-private answer is `PrivateAddress` whoever gave it | `with_the_guard_on_an_answer_of_only_private_addresses_is_refused_by_name` |
 | same | an IP written in the URL is never looked up | `an_ip_address_in_the_url_is_never_looked_up` |
 | same | the port is the URL's, the hook is used | `the_hook_is_used_and_the_url_port_is_kept` |
-| same | addresses are tried in order | UNTESTED (no test reads the order; `Fixed` returns one list, the tests do not assert which is dialled first) |
+| same | addresses are tried in order | `the_addresses_of_an_answer_are_tried_in_order_and_the_next_is_used_when_one_is_refused` (branch `lane/resolver-order-test`; green, and red with a `.take(1)` known-bad: "tcp connect error ... refused (os error 10061)" at `resolve.rs:275`; Windows run only) |
 | same | a failing resolver is a request error, not a hang | `a_resolver_that_fails_is_a_request_error_not_a_hang` |
 | `ClientBuilder::resolver` (`lib.rs:227`) | the guard still applies to what it returns | `a_client_built_to_refuse_private_addresses_refuses_a_custom_answer_that_is_private` |
 | `httpant::Resolve` re-export (`src/lib.rs:12`) | nameable as `httpant::Resolve` | the README example below imports it, as a doctest of the root crate (README is `include_str!`ed at `src/lib.rs:4`) |
@@ -17,6 +17,6 @@ Read from `lane/combined-1226` at 14d1c38 (not run for this table; the gate ran 
 | `Error::Tls` and `Error::InvalidHeader` text | each ends with what to do | `every_error_variant_has_a_status_and_ends_with_advice` (`response.rs`; its check is that advice is present; whether the advice names the right fix is read, not tested) |
 | MSRV 1.95 | README and Cargo agree | `the_readme_minimum_rust_version_is_the_cargo_one`; that 1.95 builds is the CI msrv job only |
 
-UNTESTED rows: 1 (address order). Next test to write: a `Fixed` answer of two addresses with the first unreachable, assert the second is reached.
+UNTESTED rows: 0.
 
 — lane: httpant
