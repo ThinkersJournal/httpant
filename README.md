@@ -15,8 +15,8 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-That is the whole program. It prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked.
-It needs the two `cargo add` commands under Install, and it is compiled and run in this repository's CI, so it cannot rot.
+That is the whole program. To try it: `cargo new hello && cd hello`, run the two `cargo add` commands under Install, replace the generated `src/main.rs` with the program, and `cargo run`.
+`127.0.0.1:0` asks the operating system for a free port, and `server.addr()` is the one it chose. The program prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked. It is compiled and run in this repository's CI, so it cannot rot.
 A handler returns anything that is `IntoResponse` (a `&str` here). `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
 prints (with `{}`) as a sentence that ends with what to do next.
 
@@ -198,6 +198,25 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
+To run the same program on axum, take two steps: add the feature (`cargo add httpant --features axum`) and change the id in the code. The request is
+served by axum; the client and the handler are the same. `Server::adapter_id()` says which library a server will run on (it is how a start-up log can
+show the id that came from your settings). Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
+and the same program is run, with axum on, by a test in `crates/httpant-conformance/tests/readme_claims.rs`:
+
+```rust,no_run
+use httpant::{Client, Server};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let app = Server::with_adapter("axum")?.get("/", || async { "hello" });
+    assert_eq!(app.adapter_id(), "axum");
+    let server = app.bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/", server.addr());
+    let text = Client::new().get(url).send().await?.text().await?;
+    assert_eq!(text, "hello");
+    Ok(())
+}
+```
+
 Two different mistakes get two different messages, each ending with what to do. An id that does not exist: ``unknown adapter `nonexistent`: use one of ["hyper"]``
 (it lists the ids this build has). An id that exists but whose feature is off: ``adapter `axum` is not compiled in: enable the `axum` feature``.
 The id can come from your settings instead of your code. To see either message, match on the result (it is an ordinary `Result`, and the error prints with `{}`):
@@ -249,7 +268,7 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 - TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge that terminates it, and refuses a TLS acceptor by name
   instead of serving in clear. rocket is not supported: it answers an unknown method such as `PROPFIND` with `400` before a route is tried
   ([measured](https://github.com/ThinkersJournal/httpant/blob/main/docs/ROCKET-PROBE.md)).
-- Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 is the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258).
+- Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 needs the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258), so that feature is left off and no `h2` 0.3 is in this repository's `Cargo.lock` (a test checks it).
 
 ## Status
 

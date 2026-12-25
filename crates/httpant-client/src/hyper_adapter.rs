@@ -362,6 +362,23 @@ mod tls {
         store: super::RootStore,
         extra_roots_pem: &[Vec<u8>],
     ) -> Result<rustls::ClientConfig> {
+        let roots = root_store(store, extra_roots_pem)?;
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+        let config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| Error::Tls(format!("client protocol versions: {e}")))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Ok(config)
+    }
+
+    /// The roots a connection trusts: the bundled Mozilla set and/or the platform's, plus the PEM roots the caller added.
+    pub(super) fn root_store(
+        store: super::RootStore,
+        extra_roots_pem: &[Vec<u8>],
+    ) -> Result<RootCertStore> {
         use super::RootStore;
         let mut roots = RootCertStore::empty();
         if store != RootStore::Os {
@@ -393,15 +410,7 @@ mod tls {
                 ));
             }
         }
-        let provider = rustls::crypto::CryptoProvider::get_default()
-            .cloned()
-            .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| Error::Tls(format!("client protocol versions: {e}")))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        Ok(config)
+        Ok(roots)
     }
 
     /// The text of `e` if it is a rustls error.
@@ -620,6 +629,40 @@ mod tests {
             let usable = !rustls_native_certs::load_native_certs().certs.is_empty();
             for store in [RootStore::Os, RootStore::Both] {
                 assert_eq!(tls::client_config(store, &[]).is_ok(), usable, "{store:?}");
+            }
+        }
+
+        /// README: "the bundled Mozilla roots (or, opt-in, the operating system's store)". The default store holds exactly webpki-roots' set, the
+        /// OS-only store holds none of it (exactly what the platform gave), and both together hold at least the bundled set.
+        #[test]
+        fn the_default_roots_are_the_bundled_mozilla_set_and_the_os_store_is_opt_in() {
+            let bundled_len = webpki_roots::TLS_SERVER_ROOTS.len();
+            assert!(
+                bundled_len > 100,
+                "the dependency's own list is not empty: {bundled_len}"
+            );
+            let default = tls::root_store(RootStore::default(), &[]).unwrap();
+            assert_eq!(RootStore::default(), RootStore::Bundled);
+            assert_eq!(
+                default.len(),
+                bundled_len,
+                "the default is not the bundled set"
+            );
+            let mut native = rustls::RootCertStore::empty();
+            let _ =
+                native.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+            if !native.is_empty() {
+                let os = tls::root_store(RootStore::Os, &[]).unwrap();
+                assert_eq!(
+                    os.len(),
+                    native.len(),
+                    "Os holds more or less than the platform gave"
+                );
+                let both = tls::root_store(RootStore::Both, &[]).unwrap();
+                assert!(
+                    both.len() >= bundled_len.max(native.len()),
+                    "Both holds less than either"
+                );
             }
         }
 

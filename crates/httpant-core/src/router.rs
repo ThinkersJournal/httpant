@@ -583,4 +583,22 @@ mod tests {
     fn rest_segment_must_be_last() {
         let _ = Router::new().get("/a/*r/b", || async { "x" });
     }
+
+    /// README: "`:name` (not `{name}`, which is matched as literal text)". A route written `/a/{x}` has the literal segment `{x}`: it matches
+    /// the path whose segment is those four characters and captures nothing, and a segment that merely is something else does not match.
+    /// (Checked on the matcher: `{` is not a legal URI character, so a test request cannot carry it.)
+    #[test]
+    fn braces_are_literal_text_not_a_parameter() {
+        let r = Router::new().get("/a/{x}", || async { "x" });
+        let segments = &r.routes[0].segments;
+        assert!(matches!(&segments[1], Segment::Literal(l) if l == "{x}"));
+        assert_eq!(matches(segments, "/a/{x}"), Some(Vec::new()));
+        // Control: the same route written `:x` captures any segment, so the two spellings really differ.
+        let p = Router::new().get("/a/:x", || async { "x" });
+        assert_eq!(
+            matches(&p.routes[0].segments, "/a/other"),
+            Some(vec![("x".to_owned(), "other".to_owned())])
+        );
+        assert_eq!(matches(segments, "/a/other"), None);
+    }
 }
