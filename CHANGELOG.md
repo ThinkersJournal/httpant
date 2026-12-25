@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.13] - 2026-12-24
+
+`httpant-client`: `RequestBuilder::json(&value)` writes a JSON body (and `Content-Type: application/json` unless one is set), and `ClientResponse::json::<T>()` / `json_limited::<T>(limit)` read a reply into a type after checking that it is declared JSON (`application/json` or `+json`), within the body limit. New `Error` variants (`Error` is `#[non_exhaustive]`): `JsonEncode`, `NotJson`, `InvalidJson`; none echoes the body. `serde` and `serde_json` are now direct dependencies of `httpant-client` (both were already in its dependency tree through `httpant-core`; no feature gate). README gains the example.
+
 ## [0.10.12] - 2026-12-22
 
 Tests for the cargo-mutants misses in `httpant-server` (the salvo adapter's request counting, zero header timeout and framing headers; `Server` builder and `with_adapter`) and `httpant-core` (`Router` methods, rest captures, the `Allow` list, a bounded decode test); `docs/MUTATION.md` gains the `edge.rs`, `lib.rs`, `salvo_adapter.rs` and `router.rs` sections and the rerun counts by name; README says how the client sends a JSON body; fresh-eyes trial 7. No library code changes.

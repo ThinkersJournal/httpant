@@ -270,6 +270,13 @@ mod tests {
             Error::ConnectTimeout(std::time::Duration::from_secs(1)),
             Error::ReadTimeout(std::time::Duration::from_secs(1)),
             Error::Request("x".into()),
+            Error::JsonEncode("x".into()),
+            Error::NotJson {
+                content_type: "text/html".into(),
+            },
+            Error::InvalidJson {
+                reason: "syntax error at line 1 column 1".into(),
+            },
         ];
         // Exhaustive on purpose: no `_` arm.
         for e in &all {
@@ -297,7 +304,10 @@ mod tests {
                 | Error::Timeout(_)
                 | Error::ConnectTimeout(_)
                 | Error::ReadTimeout(_)
-                | Error::Request(_) => {}
+                | Error::Request(_)
+                | Error::JsonEncode(_)
+                | Error::NotJson { .. }
+                | Error::InvalidJson { .. } => {}
             }
         }
         all
