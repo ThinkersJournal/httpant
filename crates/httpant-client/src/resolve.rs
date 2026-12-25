@@ -245,7 +245,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_addresses_of_an_answer_are_tried_in_order_and_the_next_is_used_when_one_is_refused() {
+    async fn the_addresses_of_an_answer_are_tried_in_order_and_the_next_is_used_when_one_is_refused()
+     {
         // Nothing listens on 127.0.0.2:port, so a connection there is refused; the server is on 127.0.0.1:port.
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -258,7 +259,9 @@ mod tests {
                 let mut buf = [0u8; 1024];
                 let _ = conn.read(&mut buf).await;
                 let _ = conn
-                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi")
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
+                    )
                     .await;
             }
         });
@@ -286,6 +289,12 @@ mod tests {
             .unwrap();
         assert_eq!(res.text().await.unwrap(), "hi");
         assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn the_builder_settings_print_a_placeholder_and_not_the_resolver() {
+        let handle = ResolverHandle(Arc::new(Fixed::new(&["10.0.0.5"])));
+        assert_eq!(format!("{handle:?}"), "Resolver(..)");
     }
 
     #[tokio::test]
