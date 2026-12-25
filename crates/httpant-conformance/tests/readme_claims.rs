@@ -623,6 +623,8 @@ fn no_h2_0_3_is_in_the_lockfile() {
     assert!(
         found.iter().all(|v| v.starts_with("0.4.")),
         "an h2 other than 0.4 is locked: {found:?}"
+    );
+}
 
 /// README "Status": "Minimum supported Rust version: X" names the same number as `rust-version` in the workspace `Cargo.toml`, so a raise
 /// that forgets the README (or the reverse) fails here.
