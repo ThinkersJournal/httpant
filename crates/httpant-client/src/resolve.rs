@@ -245,6 +245,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_addresses_of_an_answer_are_tried_in_order_and_the_next_is_used_when_one_is_refused() {
+        // Nothing listens on 127.0.0.2:port, so a connection there is refused; the server is on 127.0.0.1:port.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&accepted);
+        tokio::spawn(async move {
+            loop {
+                let (mut conn, _) = listener.accept().await.unwrap();
+                seen.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = conn.read(&mut buf).await;
+                let _ = conn
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi")
+                    .await;
+            }
+        });
+        // The first address is refused, so the second must be used.
+        let client = Client::builder()
+            .resolver(Fixed::new(&["127.0.0.2", "127.0.0.1"]))
+            .build()
+            .unwrap();
+        let res = client
+            .get(format!("http://allowed.test:{port}/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.text().await.unwrap(), "hi");
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+        // The reachable address first: it is used, and the refused one is never needed.
+        let client = Client::builder()
+            .resolver(Fixed::new(&["127.0.0.1", "127.0.0.2"]))
+            .build()
+            .unwrap();
+        let res = client
+            .get(format!("http://allowed.test:{port}/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.text().await.unwrap(), "hi");
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
     async fn a_resolver_that_fails_is_a_request_error_not_a_hang() {
         struct Fails;
         impl Resolve for Fails {
