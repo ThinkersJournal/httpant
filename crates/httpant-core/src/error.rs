@@ -42,6 +42,28 @@ pub enum Error {
     /// A body was read as text but is not UTF-8.
     #[error("body is not valid UTF-8: read it as bytes instead")]
     NotUtf8,
+    /// A value given to a client request's `.json(..)` could not be written as JSON (a map with keys that are not strings, a `Serialize` that failed).
+    #[error(
+        "the request body could not be written as JSON: {0}; send a type that serializes to JSON, or build the body yourself"
+    )]
+    JsonEncode(String),
+    /// A response was read as JSON but its `Content-Type` is not a JSON type.
+    #[error(
+        "the response is not JSON (its content type is {content_type}): read it as text or bytes instead"
+    )]
+    NotJson {
+        /// The media type the response declared, without parameters, or `none` when it declared no content type.
+        content_type: String,
+    },
+    /// A response was read as JSON but its body is not JSON of the type asked for. The reason names the kind of failure and where, never the
+    /// body's own text (which can hold secrets).
+    #[error(
+        "the response body is not the JSON asked for ({reason}): read it as text to see what the peer sent"
+    )]
+    InvalidJson {
+        /// The kind of failure and its line and column.
+        reason: String,
+    },
     /// Binding or serving failed at the operating-system level.
     #[error("i/o error: {0}; check that the address is free and permitted")]
     Io(#[from] std::io::Error),
@@ -165,7 +187,9 @@ impl Error {
             Error::BodyTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
             Error::BodyTimeout { .. } => StatusCode::REQUEST_TIMEOUT,
             Error::Body(_) | Error::NotUtf8 => StatusCode::BAD_REQUEST,
-            Error::AdapterNotCompiledIn { .. }
+            Error::NotJson { .. } | Error::InvalidJson { .. } => StatusCode::BAD_GATEWAY,
+            Error::JsonEncode(_)
+            | Error::AdapterNotCompiledIn { .. }
             | Error::Io(_)
             | Error::UnknownAdapter { .. }
             | Error::InvalidUrl { .. }

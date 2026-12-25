@@ -78,7 +78,7 @@ conformance crate, which these runs do not execute. A first run without `--featu
 | `hyper_adapter.rs` | 53 | 24 missed, 6 caught, 23 unviable | 6 missed, 24 caught, 23 unviable |
 | `lib.rs` | 110 | 47 missed, 45 caught, 16 unviable, 2 timeouts | 3 missed, 89 caught, 16 unviable, 2 timeouts |
 | `guard.rs` | 106 | 12 missed, 83 caught, 11 unviable | 2 missed, 93 caught, 11 unviable |
-| `proxy.rs` | 58 | 7 missed, 43 caught, 1 timeout, 7 unviable | 2 missed, 48 caught, 1 timeout, 7 unviable |
+| `proxy.rs` | 58 | 7 missed, 43 caught, 1 timeout, 7 unviable | 2 missed, 48 caught, 1 timeout, 7 unviable; with the bounded decode test added too (2026-12-22): 2 missed, 45 caught, 4 timeouts, 7 unviable (see below) |
 
 (The "before" runs of `guard.rs` and `proxy.rs` were started after the `hyper_adapter.rs` and `lib.rs` tests had been added to the tree;
 neither file's tests changed, so this does not move their numbers.)
@@ -121,28 +121,58 @@ Timeouts (baseline of the unmutated tests: 3 s of test time after the build; car
 - `lib.rs:173` `ClientBuilder::read_timeout` -> `Default::default()` and `lib.rs:225` `ClientBuilder::build` -> `Ok(Default::default())`: both ran the full 20 s. The cause was not
   traced, so they stay "timeout, cause unknown" and are not counted as caught.
 - `proxy.rs:131` `+=` to `*=` in `percent_decode`: the index stays at 0, so the loop never ends; the baseline never hangs. A test that runs the
-  decode on a thread and fails after 5 s (`percent_decode_ends_on_bounded_input`) is added so this fails fast instead of hanging; not re-run through cargo-mutants yet.
+  decode on a thread and fails after 5 s (`percent_decode_ends_on_bounded_input`). The run with that test printed 4 timeouts (`:93` delete `!` in `parse`, `:123` `<` to `==` and `<` to `>` in `percent_decode`, and `:131`) at a 20 s limit, while the other runs of this file were under load. Re-run of just those lines with a 180 s limit (8 mutants: `:93` three, `:123` three, `:131` two): **7 caught, 1 timeout**: the three extra timeouts were the run's limit, not hangs; `:131` `+=` to `*=` is still a timeout even at 180 s, so it is a real hang, not an assertion kill.
 
-### `httpant-server` `edge.rs` (measured 2026-12-20, features `tls,http2,axum,poem,salvo`)
+### `httpant-server` `edge.rs` (measured 2026-12-20 and 2026-12-22, features `tls,http2,axum,poem,salvo`)
 
-31 mutants: 4 missed, 22 caught, 5 unviable (first run, main's tests). Missed, by name:
-- `edge.rs:52` `Display for BadProxy::fmt` -> `Ok(Default::default())`: test written (`the_refusal_names_the_text_and_shows_an_example`), rerun not done, kill unconfirmed.
-- `edge.rs:78` `>` to `>=` in `TrustedProxies::network`: test written (`a_prefix_as_long_as_the_address_is_allowed_and_one_more_is_not`), rerun not done, kill unconfirmed.
-- `edge.rs:122` delete the `(V6, V6)` arm in `in_network`: test written (`ipv6_networks_match_on_their_prefix`), rerun not done, kill unconfirmed.
-- `edge.rs:65` `TrustedProxies::none` -> `Default::default()`: equivalent, the real body is `Self::default()`.
+First run (main's tests): 31 mutants, 4 missed, 22 caught, 5 unviable. **Rerun with the new tests (2026-12-22): 31 mutants, 1 missed, 25 caught, 5 unviable.**
+Confirmed killed by the rerun, by name: `edge.rs:52` `Display for BadProxy::fmt` (`the_refusal_names_the_text_and_shows_an_example`), `:78` `>` to `>=` in `TrustedProxies::network`
+(`a_prefix_as_long_as_the_address_is_allowed_and_one_more_is_not`), `:122` the deleted `(V6, V6)` arm in `in_network` (`ipv6_networks_match_on_their_prefix`).
+The one left, `edge.rs:65` `TrustedProxies::none` -> `Default::default()`, is equivalent: the real body is `Self::default()`, so the mutant is the same code.
 
-### `httpant-server` `lib.rs` (measured 2026-12-20, features `tls,http2,axum,poem,salvo`)
+### `httpant-server` `lib.rs` (measured 2026-12-20 and 2026-12-22, features `tls,http2,axum,poem,salvo`)
 
-44 mutants: 13 missed, 28 caught, 3 unviable (first run, main's tests). Tests are written for all 13 and pass on unmutated code (81 lib tests pass);
-**rerun queued, kills unconfirmed**. By name:
-- `require_h2c` -> `Ok(())` (:117): `h2c_is_asked_only_of_an_adapter_that_declares_it`, with a fake adapter that only declares capabilities.
-- `require_local_handlers` -> `Ok(())` (:128) and `==` to `!=` (:128): `local_handlers_are_given_only_to_an_adapter_that_declares_them`.
-- `Server::with_adapter`, a deleted match arm for each of `axum`, `actix-web` (two arms: built and not built), `poem`, `salvo`, `warp` (two arms) (:190-206):
-  `every_listed_adapter_id_is_known_to_with_adapter` (a deleted arm falls through to `UnknownAdapter`).
-- `Server::shutdown_grace` (:285) and `no_shutdown_grace` (:291) -> `Default::default()`: `the_shutdown_grace_is_kept_as_given`.
-- `Server::local_route` (:332) -> `Default::default()`: `a_local_route_is_recorded`.
+First run (main's tests): 44 mutants, 13 missed, 28 caught, 3 unviable. **Rerun with the new tests (2026-12-22): 44 mutants, 7 missed, 34 caught, 3 unviable.**
+Confirmed killed by the rerun, by name (6 of 13): `require_h2c` -> `Ok(())` (`:117`) by `h2c_is_asked_only_of_an_adapter_that_declares_it`; `require_local_handlers` -> `Ok(())` and `==` to `!=` (`:128`, two mutants) by
+`local_handlers_are_given_only_to_an_adapter_that_declares_them`; `Server::shutdown_grace` (`:285`) and `no_shutdown_grace` (`:291`) by `the_shutdown_grace_is_kept_as_given`; `Server::local_route` (`:332`) by `a_local_route_is_recorded`.
+
+Still missed in that run: the seven deleted match arms of `Server::with_adapter` (`:190`, `:192`, `:194`, `:198`, `:202`, `:204`, `:206`). Why: `every_listed_adapter_id_is_known_to_with_adapter` walks `ADAPTER_IDS`,
+which lists only the adapters compiled in, so an arm that serves an adapter that is off, or an arm that only exists when its feature is off, was never reached. Five of the seven are arms that
+this feature set compiles out (`#[cfg(not(feature = "axum"))]`, `"poem"`, `"salvo"`, and the `#[cfg(feature = "actix-web")]` and `"warp"` arms), so no test could see them in this run. The other two (`:194`, `:206`: "not compiled in" for
+`actix-web` and `warp`) are compiled and had no test. Tests are added now for every adapter whose feature is off (`<id>_without_its_feature_says_which_feature_to_enable`, for `actix-web`, `poem`, `salvo`, `warp`; `axum` had one); they pass in a default-features build.
+**Tests written, rerun queued (once with default features, once with the feature set above), kills unconfirmed.**
+
+### `httpant-server` `salvo_adapter.rs` (measured 2026-12-21, features `tls,http2,axum,poem,salvo`)
+
+First run (main's tests): 39 mutants, 5 missed, 10 caught, 22 unviable, 2 timeouts (unmutated baseline 29 s of test time, per-mutant timeout auto-set to 148 s).
+Rerun with the tests in `crates/httpant-server/tests/salvo_inflight.rs` (3 tests): **3 missed, 12 caught, 22 unviable, 2 timeouts** (baseline 28 s, timeout 142 s).
+Killed by the new tests, by name: `:140` delete `!` in `run` (`a_header_timeout_of_zero_means_none`) and `:262` `||` to `&&` in `Goal::handle`
+(`the_framing_headers_a_handler_sets_are_not_copied`).
+
+Still missed, by name, with the reason for each:
+- `:181` `InFlight::drained` -> `()` and `:197` `==` to `!=` in `InFlightGuard::drop`: **reasoned, not proven.** `drained` runs only after `serving.await`, that is after
+  salvo has finished its own graceful stop, which waits for the connections. A probe that tried to make a handler outlive its connection (a client sends the request,
+  leaves, shutdown follows) showed the handler is cancelled when its client leaves, so its guard is dropped and the count is already zero when `drained` runs. With the
+  count always zero at that point, `drained` returning at once and the last request not notifying make no visible difference. The shutdown test
+  (`shutdown_waits_for_the_request_in_flight_and_then_returns_promptly`) holds the surrounding behaviour but cannot tell these two mutants apart.
+- `:338` `Closable::holdings` -> `Vec::leak(Vec::new())`: no test. **Reasoned, not proven:** in `salvo_core` 1.3.0 `Server::serve` and its variant read `acceptor.holdings()` in the same way
+  (`src/server.rs`, the loops at about lines 394 and 578): it writes the `listening <address>` log line for each holding and, only with salvo's `quinn` feature (HTTP/3, not enabled here:
+  `salvo_core` is taken with `default-features = false`), builds the `Alt-Svc` header. With no holdings the only difference is the missing log line.
+  HTTPAnt takes the bound address from the listener it built itself, not from `holdings()`, so no request, reply or shutdown behaviour changes.
+  A test would have to capture salvo's `tracing` output; not written.
+
+Timeouts, not assertion kills (the same two as before): `:185` `==` to `!=` in `InFlight::drained` and `:197` `InFlightGuard::drop` -> `()`. In both, the count never reaches the point
+where `drained` is told the last request is done, so the wait never ends and the run stops it at the timeout. Because of the reasoning above, a hang here is a hang in the
+mutant's own code path, not a measured difference in behaviour.
+
+### `httpant-core` `router.rs` (measured 2026-12-21 and 2026-12-22)
+
+First run (main's tests): 75 mutants, 6 missed, 66 caught, 1 unviable, 2 timeouts (unmutated baseline 4 s of test time, per-mutant timeout auto-set to 23 s). **Rerun with the new tests (2026-12-22): 75 mutants, 0 missed, 72 caught, 1 unviable, 2 timeouts.**
+Confirmed killed by the rerun, by name (all 6): `:213` `Router::put`, `:218` `patch`, `:223` `delete` -> `Default::default()` by `put_patch_and_delete_each_register_their_own_method`; `:258` `+` to `-` and `+` to `*` in `matches` by `a_rest_capture_needs_its_segment_but_may_be_empty`;
+`:309` `&&` to `||` in `dispatch` by `allow_names_head_only_next_to_get_and_only_once`.
+Still **timeouts, not assertion kills**: `:104` and `:107` `+=` to `*=` in `decode_segment` (the index never advances, so the loop never ends). The bounded test (`decoding_a_segment_ends_on_bounded_input`) was meant to turn them into failures after 5 s,
+but the run still stopped them at its timeout; the cause (the mutant's thread keeps pushing into a growing buffer while the run waits) was not checked.
 
 ### Not run yet
 
-`salvo_adapter.rs` (39) in `httpant-server` (queued behind the mutation slots), and `httpant-core/src/router.rs` (75, queued). One file per run,
-`-j 1`, as above. Their counts go in the next PR.
+Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
