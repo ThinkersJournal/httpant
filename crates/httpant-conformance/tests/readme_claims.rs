@@ -484,5 +484,8 @@ fn the_readme_minimum_rust_version_is_the_cargo_one() {
         .nth(1)
         .and_then(|r| r.split_whitespace().next())
         .expect("the README names the minimum");
-    assert_eq!(said, declared, "README Status says {said}, Cargo.toml says {declared}");
+    assert_eq!(
+        said, declared,
+        "README Status says {said}, Cargo.toml says {declared}"
+    );
 }
