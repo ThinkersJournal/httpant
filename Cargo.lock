@@ -879,7 +879,7 @@ dependencies = [
 
 [[package]]
 name = "httpant"
-version = "0.10.12"
+version = "0.10.13"
 dependencies = [
  "httpant-client",
  "httpant-core",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-bench"
-version = "0.10.12"
+version = "0.10.13"
 dependencies = [
  "actix-web",
  "axum",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-client"
-version = "0.10.12"
+version = "0.10.13"
 dependencies = [
  "bytes",
  "http-body",
@@ -922,6 +922,8 @@ dependencies = [
  "hyper-util",
  "rustls",
  "rustls-native-certs",
+ "serde",
+ "serde_json",
  "tokio",
  "tower",
  "webpki-roots",
@@ -929,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-conformance"
-version = "0.10.12"
+version = "0.10.13"
 dependencies = [
  "bytes",
  "futures-util",
@@ -951,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-core"
-version = "0.10.12"
+version = "0.10.13"
 dependencies = [
  "bytes",
  "futures-util",
@@ -968,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "httpant-server"
-version = "0.10.12"
+version = "0.10.13"
 dependencies = [
  "actix-http",
  "actix-service",
