@@ -623,5 +623,26 @@ fn no_h2_0_3_is_in_the_lockfile() {
     assert!(
         found.iter().all(|v| v.starts_with("0.4.")),
         "an h2 other than 0.4 is locked: {found:?}"
+
+/// README "Status": "Minimum supported Rust version: X" names the same number as `rust-version` in the workspace `Cargo.toml`, so a raise
+/// that forgets the README (or the reverse) fails here.
+#[test]
+fn the_readme_minimum_rust_version_is_the_cargo_one() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let cargo = std::fs::read_to_string(format!("{root}/Cargo.toml")).expect("Cargo.toml");
+    let readme = std::fs::read_to_string(format!("{root}/README.md")).expect("README.md");
+    let declared = cargo
+        .lines()
+        .find_map(|l| l.strip_prefix("rust-version = \""))
+        .and_then(|r| r.split('"').next())
+        .expect("workspace rust-version");
+    let said = readme
+        .split("Minimum supported Rust version: ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .expect("the README names the minimum");
+    assert_eq!(
+        said, declared,
+        "README Status says {said}, Cargo.toml says {declared}"
     );
 }

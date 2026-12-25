@@ -85,17 +85,17 @@ jobs:
         run: cargo publish --workspace --dry-run --locked
 
   # The minimum supported Rust version is a claim (`rust-version` in Cargo.toml), so it is checked, not asserted. The default build only: the
-  # optional adapters can need a newer compiler (actix-web 1.89, salvo 1.94; every feature on, 1.95) and cargo names the package that asks.
+  # optional adapters could need a newer compiler than the default build (measured at 1.89: actix-web 1.89, salvo 1.94; every feature on, 1.95) and cargo names the package that asks.
   msrv:
     name: Minimum supported Rust (default build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Rust 1.89
+      - name: Install Rust 1.95
         uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
         with:
-          toolchain: 1.89.0
+          toolchain: 1.95.0
 
       - name: cargo check on the minimum version
         run: cargo check --locked -p httpant -p httpant-core -p httpant-server -p httpant-client --all-targets

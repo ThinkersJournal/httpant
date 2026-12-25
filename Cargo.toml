@@ -61,9 +61,9 @@ default-members = [".", "crates/httpant-core", "crates/httpant-server", "crates/
 # One number for every crate in the project (portfolio rule). 0.1.0: a new line, not a continuation of web-server-abstraction 1.0.x.
 version = "0.10.13"
 edition = "2024"
-# The default build (hyper only, no optional adapter). Measured on 1.89 and kept by the `msrv` job in CI; the optional adapters can need more:
+# Raised from 1.89 to 1.95 so `mime-infer` 4.1.0 (needs 1.95, taken by salvo) and the other newest dependencies can be used. Kept by the `msrv` job in CI (default build); older text below is the 1.89 measurement, not rechecked on 1.95:
 # axum, actix-web, poem, warp, tls, http2 and https build on 1.89 (checked at d083e86 with `cargo +1.89 check --locked -p httpant --features <each>`); salvo needs 1.95 (mime-infer 4.1.0; cargo names the package that asks).
-rust-version = "1.89"
+rust-version = "1.95"
 authors = ["Eric Evans <ciresnave@gmail.com>"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ThinkersJournal/httpant"
