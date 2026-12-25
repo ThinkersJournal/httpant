@@ -375,3 +375,10 @@ A fresh `sonnet` subagent, given only `README.md` (the text of `origin/main` at 
 
 Its notes, for the README owner: the README never said how the client sends JSON (it pointed to the guide), never showed the `Json<T>` closure form, and did not say the handler's type needs `serde` with `derive`. All three are now one sentence in the README (this change). `Server::with_adapter("axum")` with the feature on worked as the README's comment on the `"hyper"` example implied. Whether the client should have a `.json()` method is a question for the owner, not decided here.
 Still untried, because the README has no code for them: `Form<T>`, `State<T>`, server TLS/`CertSource`, adapters other than axum.
+
+## Run 9 (2026-12-24): the client's `.json(&value)` and `.json::<T>()`, on the branch before it is published
+
+A fresh `sonnet` subagent, given only `README.md` of `lane/client-json` at `359b924` (told, not prevented, to read nothing else; its report says it did not). It depended on the branch by path, so this shows the README with the API, not `cargo add`. Task: a server with `POST /count` taking JSON and `GET /plain` returning text, and the client in the same program posting a struct, reading the reply into a struct, and printing the error for `/plain` read as JSON.
+**Result: pass on the first attempt, 0 compile errors**, by adapting the README's last JSON example. It reported (not re-run by me) `Count { count: 2 }` and `error: the response is not JSON (its content type is text/plain): read it as text or bytes instead`. The first build waited about 1.5 h for a build slot; its first report said "blocked" and was corrected when the build ran.
+
+Its notes: the README did not show the not-JSON error text (it does now); the example returns `StatusCode::CREATED` without saying the status is free to choose; the Install note that later examples need `serde_json` applies to the second example only (the client example needs only `serde`). Nothing was wrong or misleading.

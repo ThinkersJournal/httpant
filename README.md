@@ -76,7 +76,7 @@ async fn main() -> httpant::Result<()> {
 
 A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
 (tokio feature `signal`); the guide also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
-The client sends a JSON body with `.header("content-type", "application/json").body(text)`. A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
+The client sends a JSON body with `.json(&value)` (see below). A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
 
 ## Status, headers, JSON and shared state
 
@@ -114,6 +114,37 @@ async fn main() -> httpant::Result<()> {
     assert_eq!(reply.status(), StatusCode::CREATED);
     assert_eq!(reply.headers()[CONTENT_TYPE], "application/json");
     assert_eq!(reply.text().await?, r#"{"count":1}"#);
+    server.shutdown().await
+}
+```
+
+The client sends and reads JSON too: `.json(&value)` writes the body and sets `Content-Type: application/json` (unless you set one), and
+`.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
+limit (`json_limited` sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
+`serde::Deserialize` (`cargo add serde --features derive`).
+
+```rust
+use httpant::http::StatusCode;
+use httpant::{Client, Json, Server};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Names { names: Vec<String> }
+#[derive(Serialize, Deserialize)]
+struct Count { count: usize }
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new()
+        .post("/count", |Json(n): Json<Names>| async move {
+            (StatusCode::CREATED, Json(Count { count: n.names.len() }))
+        })
+        .bind("127.0.0.1:0")
+        .await?;
+    let url = format!("http://{}/count", server.addr());
+    let reply = Client::new().post(url).json(&Names { names: vec!["x".into(), "y".into()] }).send().await?;
+    assert_eq!(reply.status(), StatusCode::CREATED);
+    assert_eq!(reply.json::<Count>().await?.count, 2);
     server.shutdown().await
 }
 ```
