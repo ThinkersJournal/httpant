@@ -78,6 +78,24 @@ A server program that should stay up waits for something before it calls `shutdo
 (tokio feature `signal`); the [production guide](https://docs.rs/httpant/latest/httpant/guide/) also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
 The client sends a JSON body with `.json(&value)` (see below). A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
 
+A `*name` capture is read like a `:name` one, with `p.get("name")`. It is the rest of the path without its leading slash, empty when there is nothing after the prefix:
+
+```rust
+use httpant::{Client, PathParams, Server};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new()
+        .get("/files/*path", |p: PathParams| async move { format!("[{}]", p.get("path").unwrap_or("?")) })
+        .bind("127.0.0.1:0")
+        .await?;
+    let base = format!("http://{}", server.addr());
+    let client = Client::new();
+    assert_eq!(client.get(format!("{base}/files/a/b.txt")).send().await?.text().await?, "[a/b.txt]");
+    assert_eq!(client.get(format!("{base}/files/")).send().await?.text().await?, "[]");
+    server.shutdown().await
+}
+```
+
 ## Status, headers, JSON and shared state
 
 A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`, `(StatusCode, headers, T)` or a `Result<T, E>`
@@ -114,6 +132,42 @@ async fn main() -> httpant::Result<()> {
     assert_eq!(reply.status(), StatusCode::CREATED);
     assert_eq!(reply.headers()[CONTENT_TYPE], "application/json");
     assert_eq!(reply.text().await?, r#"{"count":1}"#);
+    server.shutdown().await
+}
+```
+
+A handler can take several of these as arguments: the capture and the shared value first, and the body (`Json<T>` or `Form<T>`, which consumes
+the request) last. `Server::state(value)` needs `T: Clone + Send + Sync + 'static`, so put anything large behind an `Arc`; A `Form<T>` is read from an `application/x-www-form-urlencoded` body (`415` for any other content type), `T` derives `serde::Deserialize`:
+
+```rust
+use httpant::http::header::CONTENT_TYPE;
+use httpant::{Client, Form, PathParams, Server, State};
+use serde::Deserialize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Deserialize)]
+struct Signup {
+    name: String,
+}
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let joined = Arc::new(AtomicUsize::new(0));
+    let server = Server::new()
+        .state(joined)
+        .post("/teams/:team", |p: PathParams, State(joined): State<Arc<AtomicUsize>>, Form(who): Form<Signup>| async move {
+            let n = joined.fetch_add(1, Ordering::SeqCst) + 1;
+            format!("{} joined {} (member {n})", who.name, p.get("team").unwrap_or(""))
+        })
+        .bind("127.0.0.1:0")
+        .await?;
+    let url = format!("http://{}/teams/red", server.addr());
+    let client = Client::new();
+    let form = |body: &'static str| client.post(url.clone()).header(CONTENT_TYPE, "application/x-www-form-urlencoded").body(body);
+    assert_eq!(form("name=ada").send().await?.text().await?, "ada joined red (member 1)");
+    assert_eq!(form("name=grace").send().await?.text().await?, "grace joined red (member 2)");
+    assert_eq!(client.post(url).body("name=x").send().await?.status(), 415);
     server.shutdown().await
 }
 ```
