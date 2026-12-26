@@ -648,3 +648,46 @@ fn the_readme_minimum_rust_version_is_the_cargo_one() {
         "README Status says {said}, Cargo.toml says {declared}"
     );
 }
+
+/// README "`connect_timeout`, 10 s ... `timeout`, 30 s ... `read_timeout`, 30 s": the defaults the client starts with.
+#[test]
+fn the_client_timeout_defaults_are_the_ones_the_readme_gives() {
+    assert_eq!(
+        httpant_client::DEFAULT_CONNECT_TIMEOUT,
+        Duration::from_secs(10)
+    );
+    assert_eq!(httpant_client::DEFAULT_TIMEOUT, Duration::from_secs(30));
+    assert_eq!(
+        httpant_client::DEFAULT_READ_TIMEOUT,
+        Duration::from_secs(30)
+    );
+}
+
+/// README "`bind` starts the server and returns at once; dropping what it returns stops the listener": a request is served before the drop (the
+/// control: the server was up) and refused to connect 500 ms after it, on every adapter. Whether a request in flight is finished is not run here.
+#[tokio::test]
+async fn dropping_the_running_server_stops_the_listener_on_every_adapter() {
+    for id in IDS {
+        let server = Server::with_adapter(id)
+            .unwrap()
+            .get("/", || async { "hi" })
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let addr = server.addr();
+        let client = Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let before = client.get(format!("http://{addr}/")).send().await;
+        assert_eq!(
+            before.map(|r| r.status()).ok(),
+            Some(StatusCode::OK),
+            "{id} before the drop"
+        );
+        drop(server);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let after = client.get(format!("http://{addr}/")).send().await;
+        assert!(after.is_err(), "{id} still served after the drop");
+    }
+}

@@ -74,7 +74,7 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
+`bind` starts serving and returns at once with a `RunningServer`; drop it and the server stops accepting connections (run on all six adapters), so a program that should stay up keeps it. Such a program waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
 (tokio feature `signal`); the [production guide](https://docs.rs/httpant/latest/httpant/guide/) also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
 The client sends a JSON body with `.json(&value)` (see below). A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
 
@@ -305,8 +305,8 @@ so the same program behaves the same on each. What each one does, as measured an
 - **TLS in the server** (feature `tls`, rustls): certificates come from a `CertSource` you provide, asked once per handshake, so a renewed certificate
   serves the next connection with no restart. HTTP/2 over TLS (feature `http2`), the ACME HTTP-01 and TLS-ALPN-01 hooks, a port-80 redirect, audit
   events and a read-back of what a listener really serves are there too. HTTPAnt does not do ACME, storage or renewal: that is the source's job.
-- **A client half** with the same shape: `Client::new().get(url).send().await?`. `Client::builder()` sets the connect, request and read timeouts
-  (all finite by default); `.bearer(token)` keeps the token out of `Debug` and out of every error, and the same holds for a URL's query string.
+- **A client half** with the same shape: `Client::new().get(url).send().await?`. `Client::builder()` sets the connect timeout (`connect_timeout`, 10 s), the request timeout (`timeout`, 30 s, until the response head arrives) and the read
+  timeout (`read_timeout`, 30 s, between chunks of the body), each a `Duration` and all finite by default; `.bearer(token)` keeps the token out of `Debug` and out of every error, and the same holds for a URL's query string.
 
 **Building `tls` or `https`** compiles AWS-LC, a C library (rustls with the `aws-lc-rs` provider), so the build needs a C compiler; NASM is not
 needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. To use another rustls provider, install it as the process default
@@ -381,6 +381,31 @@ async fn main() -> httpant::Result<()> {
 }
 # #[cfg(not(feature = "http2"))]
 # fn main() {}
+```
+
+**Behind a proxy** (`Server::trusted_proxies`, which takes a `TrustedProxies`): `TrustedProxies::none()` trusts nobody, and `.parse("10.0.0.0/8")`, `.address(ip)` or `.network(ip, prefix)` add
+peers. A handler reads the result as `req.extensions().get::<Origin>()` (a `Copy` value with `client`, `scheme` and `via_trusted_proxy`). The same request, from a trusted peer and from an untrusted one:
+
+```rust
+use httpant::server::{Origin, TrustedProxies};
+use httpant::{Client, Request, Server};
+
+async fn seen(req: Request) -> String {
+    let origin = req.extensions().get::<Origin>().copied().expect("the server sets it");
+    format!("{} {:?} {}", origin.client, origin.scheme, origin.via_trusted_proxy)
+}
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let trusting = TrustedProxies::none().parse("127.0.0.1").expect("an address");
+    let behind = Server::new().trusted_proxies(trusting).get("/", seen).bind("127.0.0.1:0").await?;
+    let alone = Server::new().get("/", seen).bind("127.0.0.1:0").await?;
+    let ask = |addr| Client::new().get(format!("http://{addr}/")).header("x-forwarded-for", "203.0.113.9").header("x-forwarded-proto", "https");
+    assert_eq!(ask(behind.addr()).send().await?.text().await?, "203.0.113.9 Https true");
+    assert_eq!(ask(alone.addr()).send().await?.text().await?, "127.0.0.1 Http false");
+    behind.shutdown().await?;
+    alone.shutdown().await
+}
 ```
 
 ## What it does not do (yet)

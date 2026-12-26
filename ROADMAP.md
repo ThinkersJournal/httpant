@@ -53,10 +53,10 @@ Status: `next` (do now, in this order), `later`, `blocked` (needs a decision or 
 | 46 | README: `http2` without `tls` | **done** (`lane/readme-trial12`) | Run: `cargo test -p httpant-server --features http2 --test h2c` (no `tls`), 2 passed, hyper only. The README says cleartext stays HTTP/1.1 until `Server::h2c(true)`; a README doctest uses `h2c(true)`. The other adapters' h2c behaviour is not run here (see `docs/H2C-POLICY.md`). |
 | 47 | README: how to read `*name` (the rest of the path) | **done** (`lane/readme-rows`) | A README block, run as a doctest: `p.get("path")` on `/files/a/b.txt` is `a/b.txt` (no leading slash) and `[]` on `/files/`. Hyper only. |
 | 48 | README: examples of `State<T>` and `Form<T>`, and of several extractors in one handler | **done** (`lane/readme-rows`) | A README block, run as a doctest on hyper: `PathParams`, `State<Arc<..>>` and `Form<T>` together, two posts count 1 then 2, a non-form content type is `415`. Not run: other argument orders, a missing `State` (`500`, from the source's doc comment), the other adapters. `T: Clone + Send + Sync + 'static` is the signature of `Server::state`. |
-| 49 | README: the client's timeout defaults and method names | next | Source has `DEFAULT_CONNECT_TIMEOUT`, `DEFAULT_TIMEOUT`, `DEFAULT_READ_TIMEOUT` (`httpant-client`); state the values and the builder methods, tested. |
-| 50 | README: what `Server::trusted_proxies` takes | next | Read the signature and run a case. |
-| 51 | README: how a handler reads `httpant::server::Origin` | next | An example with `req.extensions()`, compile-checked. |
-| 52 | README: what `bind` returns, and whether dropping a `Server` stops it | next | Needs a run on each adapter; the first example never calls `shutdown()`. |
+| 49 | README: the client's timeout defaults and method names | **done** (`lane/readme-rows`) | README names `connect_timeout` 10 s, `timeout` 30 s, `read_timeout` 30 s; a `readme_claims` test asserts the three constants. What each timeout measures is from the methods' doc comments, not re-run here. |
+| 50 | README: what `Server::trusted_proxies` takes | **done** (`lane/readme-rows`) | README: a `TrustedProxies` (`none`, `parse`, `address`, `network`), with a doctest run on hyper: trusted peer and untrusted peer. The six-adapter case was already in `readme_claims.rs`. |
+| 51 | README: how a handler reads `httpant::server::Origin` | **done** (`lane/readme-rows`) | Same doctest as row 50: `req.extensions().get::<Origin>()`, fields `client`, `scheme`, `via_trusted_proxy`; hyper only. |
+| 52 | README: what `bind` returns, and whether dropping a `Server` stops it | **done** (`lane/readme-rows`) | Run on all six adapters (`readme_claims.rs`): served before the drop, connection refused 500 ms after. A request in flight at the drop is not run. |
 
 ## First-release gate (EXPECTATIONS 6.24: easy is the product)
 
