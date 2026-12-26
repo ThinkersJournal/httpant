@@ -27,12 +27,12 @@ cargo add httpant
 cargo add tokio --features macros,rt-multi-thread    # for #[tokio::main]
 ```
 
-The default build serves on hyper and needs nothing else. Features, all off by default (add with `--features a,b`):
+The default build serves on hyper and needs no feature and no C compiler (only tokio, above). Features, all off by default (add with `--features a,b`):
 
 | Feature | What it adds |
 |---|---|
 | `axum`, `actix-web`, `poem`, `salvo`, `warp` | serve on that web library instead of hyper (see [Choose the web library](#choose-the-web-library)) |
-| `tls` | terminate TLS in the server (rustls) from a `CertSource` you provide |
+| `tls` | terminate TLS in the server (rustls) from a `CertSource` (a trait, `httpant::server::CertSource`) you provide |
 | `http2` | HTTP/2 over TLS (needs `tls`) |
 | `https` | the client calls `https://` URLs |
 
@@ -75,7 +75,7 @@ async fn main() -> httpant::Result<()> {
 ```
 
 A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
-(tokio feature `signal`); the guide also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
+(tokio feature `signal`); the [production guide](https://docs.rs/httpant/latest/httpant/guide/) also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
 The client sends a JSON body with `.json(&value)` (see below). A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
 
 ## Status, headers, JSON and shared state
@@ -241,18 +241,18 @@ Every web library sits behind the same **conformance suite** (26 server cases an
 so the same program behaves the same on each. What each one does, as measured and not as claimed:
 [docs/CAPABILITY-MATRIX.md](https://github.com/ThinkersJournal/httpant/blob/main/docs/CAPABILITY-MATRIX.md).
 
-- **Safe defaults, with an escape hatch.** Requests are limited before a handler runs: target 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB
+- **Safe defaults, with an escape hatch.** Requests are limited before a handler runs: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB
   (`Limits`); `shutdown()` waits 30 s for requests in flight, then ends them. Raise or remove a limit with one call, in code that says so.
 - **Real HTTP.** Unknown methods are not turned into `GET`, every status code reaches the client as sent, repeated headers stay repeated, and
   bodies stream. (The crate this replaces did none of these: [what it got wrong](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).)
-- **Behind a proxy or CDN.** The client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list; nobody
+- **Behind a proxy or CDN.** The client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list (`Server::trusted_proxies`); nobody
   is trusted by default. A handler reads the result from the request's extensions as `httpant::server::Origin` (client address, scheme, and whether it
   came through a trusted proxy).
 - **TLS in the server** (feature `tls`, rustls): certificates come from a `CertSource` you provide, asked once per handshake, so a renewed certificate
   serves the next connection with no restart. HTTP/2 over TLS (feature `http2`), the ACME HTTP-01 and TLS-ALPN-01 hooks, a port-80 redirect, audit
   events and a read-back of what a listener really serves are there too. HTTPAnt does not do ACME, storage or renewal: that is the source's job.
 - **A client half** with the same shape: `Client::new().get(url).send().await?`. `Client::builder()` sets the connect, request and read timeouts
-  (all finite by default); `.bearer(token)` keeps the token out of `Debug` and out of every error, as does the query string of a URL.
+  (all finite by default); `.bearer(token)` keeps the token out of `Debug` and out of every error, and the same holds for a URL's query string.
 
 **Building `tls` or `https`** compiles AWS-LC, a C library (rustls with the `aws-lc-rs` provider), so the build needs a C compiler; NASM is not
 needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. To use another rustls provider, install it as the process default
@@ -262,7 +262,7 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 
 - It is not a web framework: no ORM, auth, sessions or templating.
 - The client calls `https://` only with the `https` feature (`cargo add httpant --features https`): rustls, TLS 1.2 and 1.3, the bundled Mozilla
-  roots (or, opt-in, the operating system's store: `root_store(RootStore::Os | Both)`) plus any CA you add with `add_root_pem`, the certificate and the host name verified, and no switch to turn that off. **rustls does not check
+  roots (or, opt-in, the operating system's store: `root_store(RootStore::Os)` or `RootStore::Both`) plus any CA you add with `add_root_pem`, the certificate and the host name verified, and no switch to turn that off. **rustls does not check
   certificate revocation**, so a certificate that was revoked but has not expired is still accepted. Without the feature an `https://` URL is an error
   that names it. The client follows no redirects unless you ask: `follow_redirects(max)` (never from https to http; credentials dropped when the scheme, host or port changes; a streamed body is not resent). It uses a proxy only if you call `proxy("http://host:port")` (https URLs, by CONNECT; a plain http URL is then an error, and the private-address guard then judges the proxy, which `build` makes you acknowledge with `guard_judges_proxy(true)`). For a URL someone else chose (a health probe), `Client::builder().refuse_private_addresses(true)` refuses loopback, private-network, link-local (the cloud metadata address) and other non-public addresses, judged on the address actually connected to.
 - TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge that terminates it, and refuses a TLS acceptor by name
@@ -272,7 +272,7 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 
 ## Status
 
-Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI builds the default build on it). No feature
+Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI checks the default build, `tls`, `https` and every server adapter on it). No feature
 needs a newer compiler than that.
 [CHANGELOG](https://github.com/ThinkersJournal/httpant/blob/main/CHANGELOG.md), [design](https://github.com/ThinkersJournal/httpant/blob/main/docs/HTTPANT-DESIGN.md),
 [security policy](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).

@@ -403,3 +403,17 @@ Two fresh `sonnet` subagents, each given only the first 41 lines of `README.md` 
 **Before:** the reader understood the project and the program, but named three gaps: the README never says to create a project first (it guessed `cargo new myapp && cd myapp`), `127.0.0.1:0` was unexplained (it guessed), and a program that prints nothing is a weak first success (it had to trust the exit code).
 **After:** the first screen now gives `cargo new hello && cd hello`, the two `cargo add` commands, where the program goes and `cargo run`, and says what port 0 is. The second reader listed the commands in order, explained port 0 correctly and knew it had worked from exit status 0. Its remaining doubts, one line each: "put the program in `src/main.rs`" might not mean replace the generated file (fixed: now says "replace the generated `src/main.rs`"); the two `cargo add` commands are further down the page (kept on purpose, the rule is that the program comes first; the sentence names them and the Install section is the next heading, so the README answers it); no minimum Rust version on the first screen (kept: it is under Status, which the first screen does not show, so the README does not answer it there).
 Not tried: building or running the program from a project made this way (the program is the same text that `examples/hello.rs` and a doctest run).
+
+## Run 12 (2026-12-26): a cold read of the README, no commands, against main 25aa47a
+
+One `sonnet` subagent was told to read only `README.md` and report where a reader could not proceed (categories a to e, quoted words). It reported **50 items** and listed 16 things it guessed. Each was checked against the README text and, where a claim was involved, the source; its tool use was one read (the report says nothing was run).
+
+| Verdict | Count | Items (the agent's numbers) |
+|---|---|---|
+| real, fixed on `lane/readme-trial12` | 8 | 4 ("needs nothing else" next to a tokio line), 5 (`CertSource` unnamed), 14 (the guide named before its link), 36 ("target" is the request target, `max_uri_len`), 38 (peers you list: `Server::trusted_proxies`), 40 (ambiguous "as does the query string"), 44 (`RootStore::Os \| Both` reads as a bitwise OR; variants are `Bundled`, `Os`, `Both`), 48 (CI checked only the default build on 1.95; the CI step is added on `lane/mutants-0110` and the sentence now says what it checks) |
+| real, low, not changed | 6 | 12 (`*name` read like any parameter: no test yet, so no sentence added), 18 (`State`/`Form` have no example in the README), 22 (the JSON error variant is not named), 45 (what happens at the redirect limit), 47 (what the lockfile claim means to a crates.io reader), 37 (whether the 30 s is configurable) |
+| not a gap (the text answers it, or the code block compiles in CI) | 29 | 1, 2, 3, 6, 7, 8, 9, 10, 11, 15, 16, 17, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 39 |
+| not a gap, minor or answered elsewhere in the README | 4 | 41 (`CryptoProvider` is a rustls name; stated as such by "rustls"), 46, 49, 50 |
+| guess-open (needs the code or a run, not read) | 3 | 13 (whether dropping a server stops it), 42, 43 |
+
+8 + 6 + 29 + 4 + 3 = 50. "Not a gap" is my reading and one reader's report; the 29 were not re-run with a second reader. Round 2 is not run yet: a verified count of 0 needs a fresh reader on the fixed README.

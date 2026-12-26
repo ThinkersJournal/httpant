@@ -130,7 +130,7 @@ async fn an_unknown_method_is_never_answered_as_get_on_every_adapter() {
     }
 }
 
-/// "Safe defaults ...: target 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB (`Limits`)": the numbers, then the enforcement on every
+/// "Safe defaults ...: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB (`Limits`)": the numbers, then the enforcement on every
 /// adapter. (The 30 s is checked as a constant and wired by `adapter.rs`; waiting it out is not run.)
 #[test]
 fn the_readme_default_numbers_are_the_defaults() {
@@ -284,7 +284,7 @@ async fn the_client_follows_no_redirect_unless_asked() {
     let _ = server.shutdown().await;
 }
 
-/// "`.bearer(token)` keeps the token out of `Debug` and out of every error, as does the query string of a URL."
+/// "`.bearer(token)` keeps the token out of `Debug` and out of every error, and the same holds for a URL's query string."
 #[tokio::test]
 async fn the_bearer_token_and_the_query_never_appear_in_debug_or_errors() {
     let dead = {
