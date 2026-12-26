@@ -84,7 +84,7 @@ A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a
 of these (`E` too: an `Err` is answered as its `E` would be). `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
 `httpant::http`, on the server and on the client. A handler reads a JSON or form body by taking `Json<T>` or `Form<T>` as its last argument, and shared state by
 taking `State<T>` (given once with `Server::state`; a closure's captures work too). Returning `Json(value)` writes any `serde::Serialize`
-value as `application/json` (the example builds its value with `cargo add serde_json`).
+value as `application/json` (the example builds its value with `serde_json`, which you add with `cargo add serde_json`).
 
 ```rust
 use httpant::http::{StatusCode, header::CONTENT_TYPE};
@@ -150,7 +150,7 @@ async fn main() -> httpant::Result<()> {
 ```
 
 A client can look host names up your own way, for a test or for custom DNS: implement `Resolve` (a host name in, addresses out) and give it to the
-builder with `.resolver(..)`. It is asked for names only, never for an IP address written in the URL. The private-address guard still wraps it: with
+builder with `.resolver(..)`. It is asked for names only, never for an IP address written in the URL. The private-address guard (the `refuse_private_addresses(true)` option, described under [What it does not do](#what-it-does-not-do-yet)) still wraps it: with
 `refuse_private_addresses(true)` the addresses your resolver returns are filtered like the system's, so a name that resolves only to a private address
 is refused with `Error::PrivateAddress`, and the address a connection really reaches is checked again.
 
