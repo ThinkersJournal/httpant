@@ -81,8 +81,8 @@ The client sends a JSON body with `.json(&value)` (see below). A handler takes t
 ## Status, headers, JSON and shared state
 
 A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`, `(StatusCode, headers, T)` or a `Result<T, E>`
-of these. `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
-`httpant::http`, on both halves. A handler reads a JSON or form body by taking `Json<T>` or `Form<T>` as its last argument, and shared state by
+of these (`E` too: an `Err` is answered as its `E` would be). `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
+`httpant::http`, on the server and on the client. A handler reads a JSON or form body by taking `Json<T>` or `Form<T>` as its last argument, and shared state by
 taking `State<T>` (given once with `Server::state`; a closure's captures work too). Returning `Json(value)` writes any `serde::Serialize`
 value as `application/json` (the example builds its value with `cargo add serde_json`).
 
@@ -120,7 +120,7 @@ async fn main() -> httpant::Result<()> {
 
 The client sends and reads JSON too: `.json(&value)` (any `serde::Serialize` value) writes the body and sets `Content-Type: application/json` (unless you set one), and
 `.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
-limit (`json_limited` sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
+limit (`.json_limited::<T>(max_bytes)` on the reply sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
 `serde::Deserialize` (`cargo add serde --features derive`).
 
 ```rust
