@@ -17,8 +17,28 @@ async fn main() -> httpant::Result<()> {
 
 That is the whole program. To try it: `cargo new hello && cd hello`, run the two `cargo add` commands under Install, replace the generated `src/main.rs` with the program, and `cargo run`.
 `127.0.0.1:0` asks the operating system for a free port, and `server.addr()` is the one it chose. The program prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked. It is compiled and run in this repository's CI, so it cannot rot.
-A handler returns anything that is `IntoResponse` (a `&str` here). `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
+A handler returns anything that is `IntoResponse` (a `&str` here). That is: `&'static str`, `String`, `Bytes`, `Vec<u8>`, `()`, a `StatusCode`, `Json<T>`, a whole `http::Response`, an `httpant::Error`, `(StatusCode, T)`, `(StatusCode, HeaderMap, T)` and `Result<T, E>` when both are themselves `IntoResponse`; nothing else is, so a type of your own needs its own `impl IntoResponse`. `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
 prints (with `{}`) as a sentence that ends with what to do next.
+
+```rust
+# use httpant::http::{HeaderMap, StatusCode};
+# use httpant::{Bytes, Error, IntoResponse, Json};
+# fn is<T: IntoResponse>() {}
+# fn all() {
+is::<&'static str>();
+is::<String>();
+is::<Bytes>();
+is::<Vec<u8>>();
+is::<()>();
+is::<StatusCode>();
+is::<Json<Vec<u8>>>();
+is::<httpant::http::Response<String>>();
+is::<Error>();
+is::<(StatusCode, String)>();
+is::<(StatusCode, HeaderMap, String)>();
+is::<Result<String, Error>>();
+# }
+```
 
 ## Install
 
@@ -286,7 +306,7 @@ fn main() {
 ```
 
 Past the first program: the [production guide](https://docs.rs/httpant/latest/httpant/guide/) ([source](https://github.com/ThinkersJournal/httpant/blob/main/src/guide.md)):
-routing, errors, shutting down on a signal, layers, limits, TLS, and what is not offered.
+routing, errors, shutting down on a signal, layers (Tower middleware, added with `Server::layer`), limits, TLS, and what is not offered.
 What is defended by default and what is your job: [SECURITY.md](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
 
 ## What you get
@@ -416,7 +436,7 @@ async fn main() -> httpant::Result<()> {
   roots (or, opt-in, the operating system's store: `root_store(RootStore::Os)` or `RootStore::Both`) plus any CA you add with `add_root_pem`, the certificate and the host name verified, and no switch to turn that off. **rustls does not check
   certificate revocation**, so a certificate that was revoked but has not expired is still accepted. Without the feature an `https://` URL is an error
   that names it. The client follows no redirects unless you ask: `follow_redirects(max)` (never from https to http; credentials dropped when the scheme, host or port changes; a streamed body is not resent). It uses a proxy only if you call `proxy("http://host:port")` (https URLs, by CONNECT; a plain http URL is then an error, and the private-address guard then judges the proxy, which `build` makes you acknowledge with `guard_judges_proxy(true)`). For a URL someone else chose (a health probe), `Client::builder().refuse_private_addresses(true)` refuses loopback, private-network, link-local (the cloud metadata address) and other non-public addresses, judged on the address actually connected to.
-- TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge that terminates it, and refuses a TLS acceptor by name
+- TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge (a proxy or CDN in front of the program) that terminates it, and refuses a TLS acceptor by name
   instead of serving in clear. rocket is not supported: it answers an unknown method such as `PROPFIND` with `400` before a route is tried
   ([measured](https://github.com/ThinkersJournal/httpant/blob/main/docs/ROCKET-PROBE.md)).
 - Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 needs the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258), so that feature is left off and no `h2` 0.3 is in this repository's `Cargo.lock` (a test checks it).
