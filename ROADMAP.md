@@ -49,6 +49,14 @@ Status: `next` (do now, in this order), `later`, `blocked` (needs a decision or 
 | 42 | Opt-in write-idle timeout knob (pm-ants 2026-12-07, option c) | **done** | `Limits::write_idle_timeout`, off by default (`docs/LIMITS-BY-ADAPTER.md`): hyper, axum, poem, salvo; actix-web over TLS only; not warp. `tests/write_idle.rs`. |
 | 43 | rustls crypto provider: `ring` is deprecated since 0.23.48 (no post-quantum algorithms) | **done** (branch `aws-lc-rs`; pm-ants 2026-12-14) | `tls` and `https` use `aws-lc-rs` with `prefer-post-quantum`; a provider the application installs as rustls's default is used instead. Tested both ways on server and client; CI covers Windows without NASM, Linux, static musl and the MSRV. |
 | 44 | `Json(value)` as a response (the README and guide said there was none; JSON was the biggest friction in the first fresh-eyes trial) | **done** (branch `json-response`) | `IntoResponse` for `Json<T: Serialize>`; a value that cannot be written is `500` with none of the status or headers given around it. Core test, and `201` over a real connection on every adapter. |
+| 45 | README: an example of writing a `CertSource` (reader trial 12, pm-ants 2026-12-26) | **done** (`lane/readme-trial12`) | A compile-checked README block (`ByName`, a source keyed by name; a doctest with `tls,https`, line 266 at this head, `ok`). Not a renewal example. |
+| 46 | README: `http2` without `tls` | **done** (`lane/readme-trial12`) | Run: `cargo test -p httpant-server --features http2 --test h2c` (no `tls`), 2 passed, hyper only. The README says cleartext stays HTTP/1.1 until `Server::h2c(true)`; a README doctest uses `h2c(true)`. The other adapters' h2c behaviour is not run here (see `docs/H2C-POLICY.md`). |
+| 47 | README: how to read `*name` (the rest of the path) | next | Needs a run: does `p.get("name")` return the rest, and with or without a leading slash. |
+| 48 | README: examples of `State<T>` and `Form<T>`, and of several extractors in one handler | next | Show the order rule ("last") and whether `T` must be `Clone`; compile-checked. |
+| 49 | README: the client's timeout defaults and method names | next | Source has `DEFAULT_CONNECT_TIMEOUT`, `DEFAULT_TIMEOUT`, `DEFAULT_READ_TIMEOUT` (`httpant-client`); state the values and the builder methods, tested. |
+| 50 | README: what `Server::trusted_proxies` takes | next | Read the signature and run a case. |
+| 51 | README: how a handler reads `httpant::server::Origin` | next | An example with `req.extensions()`, compile-checked. |
+| 52 | README: what `bind` returns, and whether dropping a `Server` stops it | next | Needs a run on each adapter; the first example never calls `shutdown()`. |
 
 ## First-release gate (EXPECTATIONS 6.24: easy is the product)
 

@@ -258,6 +258,77 @@ so the same program behaves the same on each. What each one does, as measured an
 needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. To use another rustls provider, install it as the process default
 (`CryptoProvider::install_default`) before you build a server or a client; HTTPAnt uses that one instead. The default build needs none of this.
 
+**Writing a `CertSource`** (feature `tls`; the example also needs `https` and `rcgen` to run, so it makes its own throwaway certificate). The trait has one
+method you must write, `cert_for(server_name)`: it answers the name in the client's hello with `Ok(Some(cert))`, or `Ok(None)` for a name it does not
+serve (that handshake is refused; no other name's certificate is used instead). `FixedCert` is the one-certificate source. Give a source to the
+server with `.tls(TlsAcceptor::new(source))`. A real source reads the PEM files your certificate tool writes.
+
+```rust
+# #[cfg(all(feature = "tls", feature = "https"))]
+use httpant::server::{CertSource, CertSourceError, ServerCert, TlsAcceptor};
+# #[cfg(all(feature = "tls", feature = "https"))]
+use httpant::{BoxFuture, Client, Server};
+# #[cfg(all(feature = "tls", feature = "https"))]
+use std::{collections::HashMap, sync::Arc};
+
+# #[cfg(all(feature = "tls", feature = "https"))]
+struct ByName(HashMap<String, Arc<ServerCert>>);
+
+# #[cfg(all(feature = "tls", feature = "https"))]
+impl CertSource for ByName {
+    fn cert_for<'a>(
+        &'a self,
+        server_name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<Arc<ServerCert>>, CertSourceError>> {
+        let found = server_name.and_then(|name| self.0.get(name)).cloned();
+        Box::pin(async move { Ok(found) })
+    }
+}
+
+# #[cfg(all(feature = "tls", feature = "https"))]
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("a test certificate");
+    let (chain, key) = (made.cert.pem(), made.signing_key.serialize_pem());
+    let cert = Arc::new(ServerCert::from_pem(chain.as_bytes(), key.as_bytes())?);
+
+    let source = ByName(HashMap::from([("localhost".to_owned(), cert)]));
+    let server = Server::new()
+        .tls(TlsAcceptor::new(source))
+        .get("/", || async { "over TLS" })
+        .bind("127.0.0.1:0")
+        .await?;
+
+    let client = Client::builder().add_root_pem(chain).build()?;
+    let url = format!("https://localhost:{}/", server.addr().port());
+    assert_eq!(client.get(url).send().await?.text().await?, "over TLS");
+    server.shutdown().await
+}
+# #[cfg(not(all(feature = "tls", feature = "https")))]
+# fn main() {}
+```
+
+**`http2` without `tls`** builds and runs: the feature adds HTTP/2 over TLS when `tls` is on, and without `tls` the server stays cleartext. A cleartext
+listener serves HTTP/1.1 only, until you ask for HTTP/2 by prior knowledge (h2c) with `Server::h2c(true)` (needs `http2`); HTTP/1.1 clients are served
+either way. On an adapter that cannot serve h2c, `bind` fails with `Error::H2cNotSupported` instead of serving HTTP/1.1 where you asked for h2c.
+Run on hyper (`tests/h2c.rs`, only `http2` on): off by default with HTTP/1.1 unaffected, and a real HTTP/2 client is served once `h2c(true)` is set.
+
+```rust
+# #[cfg(feature = "http2")]
+use httpant::{Client, Server};
+
+# #[cfg(feature = "http2")]
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new().h2c(true).get("/", || async { "hello" }).bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/", server.addr());
+    assert_eq!(Client::new().get(url).send().await?.text().await?, "hello"); // an HTTP/1.1 client, still served
+    server.shutdown().await
+}
+# #[cfg(not(feature = "http2"))]
+# fn main() {}
+```
+
 ## What it does not do (yet)
 
 - It is not a web framework: no ORM, auth, sessions or templating.
