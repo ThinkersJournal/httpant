@@ -120,7 +120,7 @@ async fn main() -> httpant::Result<()> {
 
 The client sends and reads JSON too: `.json(&value)` (any `serde::Serialize` value) writes the body and sets `Content-Type: application/json` (unless you set one), and
 `.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
-limit (`.json_limited::<T>(max_bytes)` on the reply sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
+limit (2 MiB; `.json_limited::<T>(max_bytes)` on the reply sets another) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
 `serde::Deserialize` (`cargo add serde --features derive`).
 
 ```rust
@@ -200,7 +200,7 @@ async fn main() -> httpant::Result<()> {
 
 To run the same program on axum, take two steps: add the feature (`cargo add httpant --features axum`) and change the id in the code. The request is
 served by axum; the client and the handler are the same. `Server::adapter_id()` says which library a server will run on (it is how a start-up log can
-show the id that came from your settings). Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
+show the id that came from your settings). Naming an id whose feature is off is a different mistake from naming one that does not exist; both are described next. This block is compiled by `cargo test --doc`
 and the same program is run, with axum on, by a test in `crates/httpant-conformance/tests/readme_claims.rs`:
 
 ```rust,no_run
