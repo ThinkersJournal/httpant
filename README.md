@@ -363,9 +363,10 @@ async fn main() -> httpant::Result<()> {
 ```
 
 **`http2` without `tls`** builds and runs: the feature adds HTTP/2 over TLS when `tls` is on, and without `tls` the server stays cleartext. A cleartext
-listener serves HTTP/1.1 only, until you ask for HTTP/2 by prior knowledge (h2c) with `Server::h2c(true)` (needs `http2`); HTTP/1.1 clients are served
-either way. On an adapter that cannot serve h2c, `bind` fails with `Error::H2cNotSupported` instead of serving HTTP/1.1 where you asked for h2c.
-Run on hyper (`tests/h2c.rs`, only `http2` on): off by default with HTTP/1.1 unaffected, and a real HTTP/2 client is served once `h2c(true)` is set.
+listener on hyper, axum, poem or salvo serves HTTP/1.1 only, until you ask for HTTP/2 by prior knowledge (h2c) with `Server::h2c(true)` (needs `http2`); HTTP/1.1 clients are served
+either way. warp cannot refuse it, so it serves h2c whether or not you ask. actix-web has no HTTP/2: `h2c(true)` makes `bind` fail with `Error::H2cNotSupported` instead of
+serving HTTP/1.1 where you asked for h2c. Run (`tests/h2c.rs`, one adapter at a time with only `http2` on): hyper, axum, poem and salvo are off by default with HTTP/1.1 unaffected
+and serve a real HTTP/2 client once `h2c(true)` is set; warp and actix-web behave as just said.
 
 ```rust
 # #[cfg(feature = "http2")]
