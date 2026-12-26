@@ -101,6 +101,10 @@ async fn a_slow_certificate_source_does_not_hold_up_another_clients_handshake() 
         for s in slow {
             slowest = slowest.max(s.await.unwrap());
         }
+        eprintln!(
+            "{id}: fast handshake {during:?} (limit {:?}), slowest slow one {slowest:?}",
+            SLOW / 2
+        );
         // Positive control: the slow handshakes really were slow, so the fast one was measured while they were in flight.
         assert!(
             slowest >= SLOW,

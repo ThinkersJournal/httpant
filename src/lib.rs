@@ -9,7 +9,7 @@ pub use httpant_server as server;
 /// The client half in full.
 pub use httpant_client as client;
 
-pub use httpant_client::{Client, ClientAdapter};
+pub use httpant_client::{Client, ClientAdapter, Resolve};
 pub use httpant_server::{RunningServer, ServeOptions, Server, ServerAdapter};
 
 // Everything the two halves share: the `http` crate's types, `Body`, `Error` and `Result`, `IntoResponse`, `Handler`, `Router`, `Capabilities`.

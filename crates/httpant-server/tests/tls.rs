@@ -765,3 +765,83 @@ async fn acme_tls_alpn_is_answered_with_the_challenge_certificate_and_closed() {
         server.shutdown().await.unwrap();
     }
 }
+
+/// Counts how often it is asked.
+struct Counting {
+    asked: Arc<AtomicUsize>,
+    cert: Arc<ServerCert>,
+}
+
+impl CertSource for Counting {
+    fn cert_for<'a>(
+        &'a self,
+        _name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<Arc<ServerCert>>, CertSourceError>> {
+        Box::pin(async move {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(Arc::clone(&self.cert)))
+        })
+    }
+}
+
+/// README: "certificates come from a `CertSource` you provide, asked once per handshake". Each new connection is one handshake, so the source
+/// is asked once after the first and three times after three; a server nobody has connected to has asked nobody.
+#[tokio::test]
+async fn the_cert_source_is_asked_once_per_handshake() {
+    for id in ADAPTERS {
+        let made = make_cert("localhost");
+        let asked = Arc::new(AtomicUsize::new(0));
+        let server = start(
+            id,
+            Counting {
+                asked: Arc::clone(&asked),
+                cert: Arc::new(made.cert.clone()),
+            },
+        )
+        .await;
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            0,
+            "{id}: asked before any handshake"
+        );
+        let c = connector(&[&made.der], false);
+        for expected in 1..=3 {
+            fetch(&server, &c, "localhost", "").await.unwrap();
+            assert_eq!(
+                asked.load(Ordering::SeqCst),
+                expected,
+                "{id}: handshake {expected}"
+            );
+        }
+        server.shutdown().await.unwrap();
+    }
+}
+
+/// README: "warp serves behind an edge that terminates it, and refuses a TLS acceptor by name instead of serving in clear". The real warp
+/// adapter (`an_adapter_that_cannot_terminate_tls_is_refused_never_served_in_clear` uses a stand-in).
+#[cfg(feature = "warp")]
+#[tokio::test]
+async fn warp_refuses_a_tls_acceptor_by_name_and_never_serves_in_clear() {
+    let err = Server::with_adapter("warp")
+        .unwrap()
+        .tls(TlsAcceptor::new(FixedCert::new(
+            make_cert("localhost").cert,
+        )))
+        .bind("127.0.0.1:0")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            httpant_core::Error::TlsNotSupported { adapter: "warp" }
+        ),
+        "{err}"
+    );
+    // Control: the same server without an acceptor binds (so the refusal is about TLS, not about warp).
+    let plain = Server::with_adapter("warp")
+        .unwrap()
+        .bind("127.0.0.1:0")
+        .await
+        .unwrap();
+    plain.shutdown().await.unwrap();
+}

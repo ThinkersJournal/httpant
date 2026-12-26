@@ -12,6 +12,7 @@ mod adapter;
 mod guard;
 mod hyper_adapter;
 mod proxy;
+mod resolve;
 
 pub use adapter::ClientAdapter;
 pub use httpant_core as core;
@@ -24,6 +25,7 @@ use httpant_core::{Body, Bytes, DEFAULT_BODY_LIMIT, Error, Request, Response, Re
 pub use hyper_adapter::{
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT, DEFAULT_TIMEOUT, HyperClientAdapter, RootStore,
 };
+pub use resolve::Resolve;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -217,6 +219,13 @@ impl ClientBuilder {
     /// an error from [`ClientBuilder::build`].
     pub fn add_root_pem(mut self, pem: impl AsRef<[u8]>) -> Self {
         self.settings.extra_roots_pem.push(pem.as_ref().to_vec());
+        self
+    }
+
+    /// Look host names up with `resolver` instead of the system: for tests and custom DNS. The private-address guard still applies to what it
+    /// returns (see [`refuse_private_addresses`](Self::refuse_private_addresses) and [`Resolve`]), so this cannot be used to get past it.
+    pub fn resolver(mut self, resolver: impl Resolve) -> Self {
+        self.settings.resolver = Some(resolve::ResolverHandle(Arc::new(resolver)));
         self
     }
 

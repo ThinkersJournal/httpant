@@ -566,6 +566,16 @@ mod tests {
     }
 
     #[test]
+    fn an_adapter_you_built_yourself_is_the_one_the_server_runs_on() {
+        let server = Server::with_adapter_impl(Declares {
+            h2c: httpant_core::Support::Unknown,
+            local_handlers: httpant_core::Support::Unknown,
+        });
+        assert_eq!(server.adapter_id(), "declares");
+        assert_ne!(server.adapter_id(), Server::new().adapter_id());
+    }
+
+    #[test]
     fn the_shutdown_grace_is_kept_as_given() {
         assert_eq!(Server::new().grace, None);
         let secs = Duration::from_secs(7);

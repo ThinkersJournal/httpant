@@ -15,8 +15,8 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-That is the whole program. It prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked.
-It needs the two `cargo add` commands under Install, and it is compiled and run in this repository's CI, so it cannot rot.
+That is the whole program. To try it: `cargo new hello && cd hello`, run the two `cargo add` commands under Install, replace the generated `src/main.rs` with the program, and `cargo run`.
+`127.0.0.1:0` asks the operating system for a free port, and `server.addr()` is the one it chose. The program prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked. It is compiled and run in this repository's CI, so it cannot rot.
 A handler returns anything that is `IntoResponse` (a `&str` here). `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
 prints (with `{}`) as a sentence that ends with what to do next.
 
@@ -149,6 +149,36 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
+A client can look host names up your own way, for a test or for custom DNS: implement `Resolve` (a host name in, addresses out) and give it to the
+builder with `.resolver(..)`. It is asked for names only, never for an IP address written in the URL. The private-address guard still wraps it: with
+`refuse_private_addresses(true)` the addresses your resolver returns are filtered like the system's, so a name that resolves only to a private address
+is refused with `Error::PrivateAddress`, and the address a connection really reaches is checked again.
+
+```rust
+use httpant::{BoxError, BoxFuture, Client, Error, Resolve};
+use std::net::IpAddr;
+
+/// Every name is the private address 10.0.0.5.
+struct Internal;
+impl Resolve for Internal {
+    fn resolve(&self, _host: &str) -> BoxFuture<'static, Result<Vec<IpAddr>, BoxError>> {
+        Box::pin(async { Ok(vec!["10.0.0.5".parse().unwrap()]) })
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let client = Client::builder()
+        .refuse_private_addresses(true)
+        .resolver(Internal)
+        .build()
+        .unwrap();
+    let err = client.get("http://internal.example/").send().await.unwrap_err();
+    println!("{err}"); // refused to connect to the private address 10.0.0.5: ...
+    assert!(matches!(err, Error::PrivateAddress { .. }));
+}
+```
+
 ## Choose the web library
 
 The default is hyper. Any other library is a cargo feature of the same name and one id in the code. This is the first program with one call
@@ -160,6 +190,25 @@ use httpant::{Client, Server};
 async fn main() -> httpant::Result<()> {
     // "hyper" is always there; "axum", "actix-web", "poem", "salvo" and "warp" after `cargo add httpant --features axum` (and so on).
     let app = Server::with_adapter("hyper")?.get("/", || async { "hello" });
+    let server = app.bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/", server.addr());
+    let text = Client::new().get(url).send().await?.text().await?;
+    assert_eq!(text, "hello");
+    Ok(())
+}
+```
+
+To run the same program on axum, take two steps: add the feature (`cargo add httpant --features axum`) and change the id in the code. The request is
+served by axum; the client and the handler are the same. `Server::adapter_id()` says which library a server will run on (it is how a start-up log can
+show the id that came from your settings). Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
+and the same program is run, with axum on, by a test in `crates/httpant-conformance/tests/readme_claims.rs`:
+
+```rust,no_run
+use httpant::{Client, Server};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let app = Server::with_adapter("axum")?.get("/", || async { "hello" });
+    assert_eq!(app.adapter_id(), "axum");
     let server = app.bind("127.0.0.1:0").await?;
     let url = format!("http://{}/", server.addr());
     let text = Client::new().get(url).send().await?.text().await?;
@@ -219,12 +268,12 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 - TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge that terminates it, and refuses a TLS acceptor by name
   instead of serving in clear. rocket is not supported: it answers an unknown method such as `PROPFIND` with `400` before a route is tried
   ([measured](https://github.com/ThinkersJournal/httpant/blob/main/docs/ROCKET-PROBE.md)).
-- Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 is the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258).
+- Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 needs the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258), so that feature is left off and no `h2` 0.3 is in this repository's `Cargo.lock` (a test checks it).
 
 ## Status
 
-Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: see `rust-version` in `Cargo.toml`; the
-`salvo` feature needs a newer compiler than the default build (1.95 at the current lockfile; cargo says which); the others, TLS and the https client build on the minimum.
+Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI builds the default build on it). No feature
+needs a newer compiler than that.
 [CHANGELOG](https://github.com/ThinkersJournal/httpant/blob/main/CHANGELOG.md), [design](https://github.com/ThinkersJournal/httpant/blob/main/docs/HTTPANT-DESIGN.md),
 [security policy](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
 

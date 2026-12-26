@@ -12,7 +12,6 @@ use httpant_core::{
 };
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::connect::dns::GaiResolver;
 use hyper_util::rt::TokioExecutor;
 
 use crate::ClientAdapter;
@@ -20,6 +19,7 @@ use crate::guard::{GuardConnector, GuardResolver, PrivateAddress};
 #[cfg(feature = "https")]
 use crate::proxy::Routed;
 use crate::proxy::{self, ProxyError};
+use crate::resolve::{AnyResolver, ResolverHandle};
 
 /// Connect before this, unless the builder says otherwise.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,7 +30,7 @@ pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The TCP connector with the private-address guard wrapped around it twice (the lookup and the connection). With the guard off both are
 /// pass-throughs, so there is one path, not a guarded one and an unguarded one.
-type Guarded = GuardConnector<HttpConnector<GuardResolver<GaiResolver>>>;
+type Guarded = GuardConnector<HttpConnector<GuardResolver<AnyResolver>>>;
 #[cfg(feature = "https")]
 type Connector = hyper_rustls::HttpsConnector<Routed<Guarded>>;
 #[cfg(not(feature = "https"))]
@@ -65,6 +65,8 @@ pub(crate) struct Settings {
     pub(crate) proxy: Option<String>,
     /// The caller chose to have the guard judge the proxy when both are set.
     pub(crate) guard_judges_proxy: bool,
+    /// A name lookup of the caller's own, under the same guard as the system's.
+    pub(crate) resolver: Option<ResolverHandle>,
 }
 
 impl Default for Settings {
@@ -77,6 +79,7 @@ impl Default for Settings {
             extra_roots_pem: Vec::new(),
             proxy: None,
             guard_judges_proxy: false,
+            resolver: None,
         }
     }
 }
@@ -99,7 +102,7 @@ impl HyperClientAdapter {
 
     pub(crate) fn from_settings(settings: &Settings) -> Result<Self> {
         let mut http = HttpConnector::new_with_resolver(GuardResolver::new(
-            GaiResolver::new(),
+            AnyResolver::new(settings.resolver.as_ref().map(|r| &r.0)),
             settings.refuse_private,
         ));
         http.set_connect_timeout(Some(settings.connect_timeout));
@@ -359,6 +362,23 @@ mod tls {
         store: super::RootStore,
         extra_roots_pem: &[Vec<u8>],
     ) -> Result<rustls::ClientConfig> {
+        let roots = root_store(store, extra_roots_pem)?;
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+        let config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| Error::Tls(format!("client protocol versions: {e}")))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Ok(config)
+    }
+
+    /// The roots a connection trusts: the bundled Mozilla set and/or the platform's, plus the PEM roots the caller added.
+    pub(super) fn root_store(
+        store: super::RootStore,
+        extra_roots_pem: &[Vec<u8>],
+    ) -> Result<RootCertStore> {
         use super::RootStore;
         let mut roots = RootCertStore::empty();
         if store != RootStore::Os {
@@ -390,15 +410,7 @@ mod tls {
                 ));
             }
         }
-        let provider = rustls::crypto::CryptoProvider::get_default()
-            .cloned()
-            .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| Error::Tls(format!("client protocol versions: {e}")))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        Ok(config)
+        Ok(roots)
     }
 
     /// The text of `e` if it is a rustls error.
@@ -617,6 +629,40 @@ mod tests {
             let usable = !rustls_native_certs::load_native_certs().certs.is_empty();
             for store in [RootStore::Os, RootStore::Both] {
                 assert_eq!(tls::client_config(store, &[]).is_ok(), usable, "{store:?}");
+            }
+        }
+
+        /// README: "the bundled Mozilla roots (or, opt-in, the operating system's store)". The default store holds exactly webpki-roots' set, the
+        /// OS-only store holds none of it (exactly what the platform gave), and both together hold at least the bundled set.
+        #[test]
+        fn the_default_roots_are_the_bundled_mozilla_set_and_the_os_store_is_opt_in() {
+            let bundled_len = webpki_roots::TLS_SERVER_ROOTS.len();
+            assert!(
+                bundled_len > 100,
+                "the dependency's own list is not empty: {bundled_len}"
+            );
+            let default = tls::root_store(RootStore::default(), &[]).unwrap();
+            assert_eq!(RootStore::default(), RootStore::Bundled);
+            assert_eq!(
+                default.len(),
+                bundled_len,
+                "the default is not the bundled set"
+            );
+            let mut native = rustls::RootCertStore::empty();
+            let _ =
+                native.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+            if !native.is_empty() {
+                let os = tls::root_store(RootStore::Os, &[]).unwrap();
+                assert_eq!(
+                    os.len(),
+                    native.len(),
+                    "Os holds more or less than the platform gave"
+                );
+                let both = tls::root_store(RootStore::Both, &[]).unwrap();
+                assert!(
+                    both.len() >= bundled_len.max(native.len()),
+                    "Both holds less than either"
+                );
             }
         }
 

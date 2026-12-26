@@ -340,8 +340,7 @@ async fn the_private_address_guard_and_the_proxy_acknowledgement_behave_as_writt
         .await
         .expect_err("loopback must be refused");
     assert!(
-        matches!(err, Error::PrivateAddress { .. })
-            || format!("{err}").to_lowercase().contains("address"),
+        matches!(err, Error::PrivateAddress { .. }),
         "unexpected: {err}"
     );
     assert!(
@@ -375,7 +374,13 @@ fn the_unknown_adapter_message_is_the_readme_one() {
         text.starts_with("unknown adapter `nonexistent`: use one of ["),
         "{text}"
     );
-    assert!(text.contains("\"hyper\""), "{text}");
+    // "it lists the ids this build has": this crate builds every adapter, so every id is in the list.
+    for id in IDS {
+        assert!(
+            text.contains(&format!("\"{id}\"")),
+            "{id} missing from: {text}"
+        );
+    }
 }
 
 /// "`shutdown()` waits 30 s for requests in flight, then ends them": the default, waited out for real. A handler that never finishes holds one
@@ -465,4 +470,181 @@ async fn a_grace_period_over_thirty_seconds_is_honoured_on_every_adapter() {
         let (id, answer) = run.await.unwrap();
         assert_eq!(answer, Ok(200), "{id}: answered {answer:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_readme_axum_program_serves_hello_through_axum() {
+    // README "Choose the web library": the same program with the id `"axum"` (the block is `no_run` in the doctests; this runs it).
+    let app = Server::with_adapter("axum")
+        .expect("axum is built into this crate")
+        .get("/", || async { "hello" });
+    assert_eq!(app.adapter_id(), "axum");
+    let server = app.bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", server.addr());
+    let text = Client::new()
+        .get(url)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(text, "hello");
+}
+
+/// README: "The handler gives its own limit as well; the smaller of the two applies." Server limit 1024, handler limit 64: a 100-byte body is
+/// refused (the handler's limit is the smaller), a 2000-byte body is refused (the server's limit is hit first on a larger handler limit), a
+/// 50-byte body passes. Second server: handler limit 4096 against the same 1024 server limit, where 2000 bytes is refused and 900 passes.
+#[tokio::test]
+async fn the_smaller_of_the_server_limit_and_the_handler_limit_applies() {
+    for (handler_limit, cases) in [
+        (64usize, [(50usize, 200u16), (100, 413)]),
+        (4096, [(900, 200), (2000, 413)]),
+    ] {
+        let mut limits = Limits::default();
+        limits.max_body_bytes = Some(1024);
+        let server = Server::new()
+            .limits(limits)
+            .post("/echo", move |req: Request| async move {
+                req.into_body().text(handler_limit).await
+            })
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let client = Client::new();
+        for (size, want) in cases {
+            let res = client
+                .post(format!("http://{}/echo", server.addr()))
+                .body("x".repeat(size))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status().as_u16(),
+                want,
+                "handler limit {handler_limit}, body {size}"
+            );
+        }
+        let _ = server.shutdown().await;
+    }
+}
+
+/// README "Raise or remove a limit with one call, in code that says so": a 3 MiB body is refused under the default 2 MiB limit and read in
+/// full once the one limit is raised to 4 MiB (a second server, same handler).
+#[tokio::test]
+async fn one_call_raises_a_limit_and_the_new_value_takes_effect() {
+    const THREE_MIB: usize = 3 * 1024 * 1024;
+    for (raised, want) in [(false, 413u16), (true, 200)] {
+        let mut server = Server::new();
+        if raised {
+            server = server.limits(Limits::default().max_body_bytes(4 * 1024 * 1024));
+        }
+        let server = server
+            .post("/size", |req: Request| async move {
+                req.into_body()
+                    .bytes(8 * 1024 * 1024)
+                    .await
+                    .map(|b| b.len().to_string())
+            })
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let res = Client::new()
+            .post(format!("http://{}/size", server.addr()))
+            .body(vec![b'x'; THREE_MIB])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status().as_u16(), want, "raised: {raised}");
+        if raised {
+            assert_eq!(res.text().await.unwrap(), THREE_MIB.to_string());
+        }
+        let _ = server.shutdown().await;
+    }
+}
+
+/// README: the client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list. The
+/// `X-Forwarded-Proto` half (the `-For` half is `a_forwarded_for_header_is_ignored_unless_the_peer_is_listed`).
+#[tokio::test]
+async fn a_forwarded_proto_header_is_ignored_unless_the_peer_is_listed() {
+    async fn scheme(req: Request) -> String {
+        match req.extensions().get::<Origin>() {
+            Some(o) => format!("{:?}", o.scheme),
+            None => "none".to_owned(),
+        }
+    }
+    for (listed, want) in [(false, "Http"), (true, "Https")] {
+        let mut server = Server::new();
+        if listed {
+            server = server
+                .trusted_proxies(TrustedProxies::none().address("127.0.0.1".parse().unwrap()));
+        }
+        let server = server.get("/", scheme).bind("127.0.0.1:0").await.unwrap();
+        let said = Client::new()
+            .get(format!("http://{}/", server.addr()))
+            .header("x-forwarded-proto", "https")
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(said, want, "peer listed: {listed}");
+        let _ = server.shutdown().await;
+    }
+}
+
+/// The versions of every `h2` entry in a `Cargo.lock` text.
+fn h2_versions(lock: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lines = lock.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() == "name = \"h2\""
+            && let Some(v) = lines
+                .next()
+                .and_then(|l| l.trim().strip_prefix("version = \""))
+        {
+            found.push(v.trim_end_matches('"').to_owned());
+        }
+    }
+    found
+}
+
+/// README: "no `h2` 0.3 is in this repository's `Cargo.lock`" (actix-web's HTTP/2 is left off). Control: the reader finds an `h2` 0.3 in a
+/// lock text that has one.
+#[test]
+fn no_h2_0_3_is_in_the_lockfile() {
+    let control = "[[package]]\nname = \"h2\"\nversion = \"0.3.27\"\n\n[[package]]\nname = \"h2\"\nversion = \"0.4.21\"\n";
+    assert_eq!(h2_versions(control), ["0.3.27", "0.4.21"]);
+    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
+        .expect("Cargo.lock");
+    let found = h2_versions(&lock);
+    assert!(!found.is_empty(), "no h2 in the lock: the reader is broken");
+    assert!(
+        found.iter().all(|v| v.starts_with("0.4.")),
+        "an h2 other than 0.4 is locked: {found:?}"
+    );
+}
+
+/// README "Status": "Minimum supported Rust version: X" names the same number as `rust-version` in the workspace `Cargo.toml`, so a raise
+/// that forgets the README (or the reverse) fails here.
+#[test]
+fn the_readme_minimum_rust_version_is_the_cargo_one() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let cargo = std::fs::read_to_string(format!("{root}/Cargo.toml")).expect("Cargo.toml");
+    let readme = std::fs::read_to_string(format!("{root}/README.md")).expect("README.md");
+    let declared = cargo
+        .lines()
+        .find_map(|l| l.strip_prefix("rust-version = \""))
+        .and_then(|r| r.split('"').next())
+        .expect("workspace rust-version");
+    let said = readme
+        .split("Minimum supported Rust version: ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .expect("the README names the minimum");
+    assert_eq!(
+        said, declared,
+        "README Status says {said}, Cargo.toml says {declared}"
+    );
 }

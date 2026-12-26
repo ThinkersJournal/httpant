@@ -64,6 +64,10 @@ published on crates.io.
   `Server::h2c(true)`. warp still accepts it either way.
 - **Minimum Rust is 1.89** (was 1.88).
 
+### 0.10.x to the next release
+
+- **Minimum Rust is 1.95** (was 1.89). Breaking by the pre-1.0 rule; the newest dependencies (`mime-infer` 4.1.0) need it.
+
 ### 0.7.x to 0.9.x
 
 New limits that are on by default; each can be raised or switched off on [`Limits`](crate::server::Limits):

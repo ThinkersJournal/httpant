@@ -91,7 +91,7 @@ pub enum Error {
     },
     /// A header name or value a client request cannot carry.
     #[error(
-        "invalid header `{name}`: names are HTTP tokens and values may not contain CR, LF or NUL"
+        "invalid header `{name}`: names are HTTP tokens and values may not contain CR, LF or NUL; remove or encode the offending characters"
     )]
     InvalidHeader {
         /// The header name as given (lossy for non-UTF8 bytes).
@@ -154,7 +154,9 @@ pub enum Error {
     )]
     TlsHandshake(String),
     /// TLS is configured wrongly (bad certificate or key, or the `tls` feature is off).
-    #[error("TLS configuration: {0}")]
+    #[error(
+        "TLS configuration: {0}; check the root certificates given to the client (add_root_pem, root_store) and that the system certificate store is readable"
+    )]
     Tls(String),
     /// A client could not use its proxy (a refused or failed CONNECT, wrong credentials, or a proxy setting that cannot be honoured).
     #[error(

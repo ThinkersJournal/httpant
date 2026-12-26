@@ -220,15 +220,56 @@ mod tests {
         assert!(!body.contains("hunter2"));
     }
 
-    #[test]
-    fn every_error_variant_has_a_status_and_ends_with_advice() {
-        let all = [
+    /// One of every variant. The `match` below has no wildcard, so adding a variant to `Error` stops this test compiling until the new one is
+    /// listed here and so held to the README's "every `httpant::Error` prints as a sentence that ends with what to do next".
+    fn every_variant() -> Vec<Error> {
+        let all = vec![
             Error::BodyTooLarge { limit: 1 },
             Error::BodyTimeout {
                 idle: std::time::Duration::from_secs(1),
             },
+            Error::ConnectionLimitTooHigh {
+                wanted: 1,
+                needed: 2,
+                available: 1,
+            },
             Error::Body("x".into()),
             Error::NotUtf8,
+            Error::Io(std::io::Error::other("x")),
+            Error::UnknownAdapter {
+                id: "x".into(),
+                available: vec!["hyper"],
+            },
+            Error::AdapterNotCompiledIn {
+                id: "rocket".into(),
+            },
+            Error::InvalidUrl {
+                url: "x".into(),
+                reason: "y",
+            },
+            Error::InvalidHeader { name: "x".into() },
+            Error::UnsupportedScheme {
+                scheme: "ftp".into(),
+                adapter: "x",
+            },
+            Error::TlsNotSupported { adapter: "x" },
+            Error::H2cNotSupported { adapter: "x" },
+            Error::LocalHandlersNotSupported { adapter: "x" },
+            Error::SchemeNotCompiledIn {
+                scheme: "https".into(),
+                feature: "https",
+            },
+            Error::PrivateAddress {
+                address: std::net::Ipv4Addr::LOCALHOST.into(),
+            },
+            Error::TlsHandshake("x".into()),
+            Error::Tls("x".into()),
+            Error::Proxy("x".into()),
+            Error::Redirect("x".into()),
+            Error::Timeout(std::time::Duration::from_secs(1)),
+            Error::ConnectTimeout(std::time::Duration::from_secs(1)),
+            Error::ReadTimeout(std::time::Duration::from_secs(1)),
+            Error::Request("x".into()),
             Error::JsonEncode("x".into()),
             Error::NotJson {
                 content_type: "text/html".into(),
@@ -236,30 +277,79 @@ mod tests {
             Error::InvalidJson {
                 reason: "syntax error at line 1 column 1".into(),
             },
-            Error::AdapterNotCompiledIn {
-                id: "rocket".into(),
-            },
-            Error::Io(std::io::Error::other("x")),
-            Error::UnknownAdapter {
-                id: "x".into(),
-                available: vec!["hyper"],
-            },
-            Error::H2cNotSupported { adapter: "x" },
-            Error::LocalHandlersNotSupported { adapter: "x" },
-            Error::ConnectionLimitTooHigh {
-                wanted: 1,
-                needed: 2,
-                available: 1,
-            },
         ];
-        for e in all {
+        // Exhaustive on purpose: no `_` arm.
+        for e in &all {
+            match e {
+                Error::BodyTooLarge { .. }
+                | Error::BodyTimeout { .. }
+                | Error::ConnectionLimitTooHigh { .. }
+                | Error::Body(_)
+                | Error::NotUtf8
+                | Error::Io(_)
+                | Error::UnknownAdapter { .. }
+                | Error::AdapterNotCompiledIn { .. }
+                | Error::InvalidUrl { .. }
+                | Error::InvalidHeader { .. }
+                | Error::UnsupportedScheme { .. }
+                | Error::TlsNotSupported { .. }
+                | Error::H2cNotSupported { .. }
+                | Error::LocalHandlersNotSupported { .. }
+                | Error::SchemeNotCompiledIn { .. }
+                | Error::PrivateAddress { .. }
+                | Error::TlsHandshake(_)
+                | Error::Tls(_)
+                | Error::Proxy(_)
+                | Error::Redirect(_)
+                | Error::Timeout(_)
+                | Error::ConnectTimeout(_)
+                | Error::ReadTimeout(_)
+                | Error::Request(_)
+                | Error::JsonEncode(_)
+                | Error::NotJson { .. }
+                | Error::InvalidJson { .. } => {}
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn every_error_variant_has_a_status_and_ends_with_advice() {
+        // The last clause (after the last `; ` or `: `) must open with an action. These are the verbs the messages use.
+        const ACTIONS: &[&str] = &[
+            "raise",
+            "use",
+            "enable",
+            "check",
+            "read",
+            "send",
+            "ask",
+            "leave",
+            "treat",
+            "lower",
+            "fetch",
+            "remove",
+            "stream",
+            "adjust",
+            "write",
+            "build",
+            "terminate",
+        ];
+        for e in every_variant() {
             assert!(
                 e.status().is_client_error() || e.status().is_server_error(),
-                "{e}"
+                "{e:?}"
             );
+            let text = e.to_string();
+            // A clause break is `; ` or `: ` (the `://` in a URL is not one).
+            let cut = [text.rfind("; "), text.rfind(": ")]
+                .into_iter()
+                .flatten()
+                .max();
+            let last = cut.map_or(text.as_str(), |i| &text[i + 2..]);
             assert!(
-                e.to_string().contains(':') || e.to_string().contains(';'),
-                "no advice in: {e}"
+                ACTIONS.iter().any(|a| last.starts_with(a)),
+                "{e:?} does not end with what to do next: {text}"
             );
         }
         assert_eq!(
@@ -269,5 +359,62 @@ mod tests {
             .to_string(),
             "adapter `rocket` is not compiled in: enable the `rocket` feature"
         );
+    }
+
+    /// README "A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`,
+    /// `(StatusCode, headers, T)` or a `Result<T, E>` of these": each one, with the status and body it gives. (`(StatusCode, headers, T)`
+    /// is `given_headers_replace_the_bodys_own_and_repeats_are_kept`.)
+    #[tokio::test]
+    async fn every_return_type_the_readme_lists_becomes_the_response_it_says() {
+        let unit = ().into_response();
+        assert_eq!(unit.status(), StatusCode::OK);
+        assert_eq!(text(unit).await, "");
+
+        let status = StatusCode::NO_CONTENT.into_response();
+        assert_eq!(status.status(), StatusCode::NO_CONTENT);
+
+        let s = "static".into_response();
+        assert_eq!(
+            (s.status(), text(s).await),
+            (StatusCode::OK, "static".to_owned())
+        );
+
+        let owned = String::from("owned").into_response();
+        assert_eq!(
+            (owned.status(), text(owned).await),
+            (StatusCode::OK, "owned".to_owned())
+        );
+
+        let bytes = Bytes::from_static(b"raw").into_response();
+        assert_eq!(bytes.status(), StatusCode::OK);
+        assert_eq!(bytes.headers()[CONTENT_TYPE], "application/octet-stream");
+        assert_eq!(text(bytes).await, "raw");
+
+        let vec = b"vec".to_vec().into_response();
+        assert_eq!(vec.headers()[CONTENT_TYPE], "application/octet-stream");
+        assert_eq!(text(vec).await, "vec");
+
+        let mut made = Response::new(Body::from_bytes("made"));
+        *made.status_mut() = StatusCode::ACCEPTED;
+        let made = made.into_response();
+        assert_eq!(
+            (made.status(), text(made).await),
+            (StatusCode::ACCEPTED, "made".to_owned())
+        );
+
+        let pair = (StatusCode::CREATED, "pair").into_response();
+        assert_eq!(
+            (pair.status(), text(pair).await),
+            (StatusCode::CREATED, "pair".to_owned())
+        );
+
+        let ok: Result<&'static str, StatusCode> = Ok("fine");
+        let ok = ok.into_response();
+        assert_eq!(
+            (ok.status(), text(ok).await),
+            (StatusCode::OK, "fine".to_owned())
+        );
+        let err: Result<&'static str, StatusCode> = Err(StatusCode::IM_A_TEAPOT);
+        assert_eq!(err.into_response().status(), StatusCode::IM_A_TEAPOT);
     }
 }
