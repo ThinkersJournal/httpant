@@ -173,6 +173,12 @@ Confirmed killed by the rerun, by name (all 6): `:213` `Router::put`, `:218` `pa
 Still **timeouts, not assertion kills**: `:104` and `:107` `+=` to `*=` in `decode_segment` (the index never advances, so the loop never ends). The bounded test (`decoding_a_segment_ends_on_bounded_input`) was meant to turn them into failures after 5 s,
 but the run still stopped them at its timeout; the cause (the mutant's thread keeps pushing into a growing buffer while the run waits) was not checked.
 
+### `httpant-core` `response.rs` and `error.rs` (measured 2026-12-26 at main 25aa47a, cargo-mutants 27.1.0, Windows)
+
+`response.rs`: 13 mutants (every `into_response` and `with_type` replaced by `Default::default()`): 12 caught, 1 missed, 0 timeouts, 0 unviable (13 = 12 + 1). Missed: `:39` `<impl IntoResponse for ()>::into_response` -> `Default::default()`. Reasoned equivalent, not proven: `Response::default()` is `http::Response::new(Body::default())` and `Body::default()` is `Body::empty()` (`body.rs:164`), the same value the original returns. `error.rs`: 1 mutant (`Error::status` -> `Default::default()`), caught. Lines of #122 changed in `router.rs`, `error.rs`, `response.rs` and the server `lib.rs` hold no mutant (`--in-diff` lists none; control: `router.rs` unfiltered lists 75): they are error message text and test code.
+
+**Minimum Rust, run 2026-12-26** (`cargo +1.95.0 check --locked --all-targets`, rustc 1.95.0 59807616e, a compile check and not a test run): CI's two steps' packages (default, and `httpant/tls,httpant/https,httpant-client/https`) and `httpant-server` with `tls,http2,axum,poem,salvo,actix-web,warp` all finished, rc 0.
+
 ### Not run yet
 
 Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
