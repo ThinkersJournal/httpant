@@ -57,6 +57,9 @@ Status: `next` (do now, in this order), `later`, `blocked` (needs a decision or 
 | 50 | README: what `Server::trusted_proxies` takes | **done** (`lane/readme-rows`) | README: a `TrustedProxies` (`none`, `parse`, `address`, `network`), with a doctest run on hyper: trusted peer and untrusted peer. The six-adapter case was already in `readme_claims.rs`. |
 | 51 | README: how a handler reads `httpant::server::Origin` | **done** (`lane/readme-rows`) | Same doctest as row 50: `req.extensions().get::<Origin>()`, fields `client`, `scheme`, `via_trusted_proxy`; hyper only. |
 | 52 | README: what `bind` returns, and whether dropping a `Server` stops it | **done** (`lane/readme-rows`) | Run on all six adapters (`readme_claims.rs`): served before the drop, connection refused 500 ms after. A request in flight at the drop is not run. |
+| 53 | README: a request in flight when the `RunningServer` is dropped | **done** (`lane/readme-rows`) | Run on all six adapters (`readme_claims.rs`): a 1.5 s handler, drop at 300 ms, the reply arrives whole (`200`, `done`); the control keeps the server. No known-bad that breaks the product: the test only says a drop does not cut a request. |
+| 54 | README: what each client timeout measures (`timeout` until the response head, `read_timeout` between body chunks, `connect_timeout` the connect) | next | The doc comments say it; run one case each against a slow server. |
+| 55 | h2c on the adapters other than hyper (axum, poem, salvo; actix-web and warp where they refuse): one adapter per ticket | next | hyper is run (`tests/h2c.rs`, only `http2` on); `docs/H2C-POLICY.md` says what each adapter does. |
 
 ## First-release gate (EXPECTATIONS 6.24: easy is the product)
 

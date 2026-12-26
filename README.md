@@ -74,7 +74,7 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-`bind` starts serving and returns at once with a `RunningServer`; drop it and the server stops accepting connections (run on all six adapters), so a program that should stay up keeps it. Such a program waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
+`bind` starts serving and returns at once with a `RunningServer`; drop it and the server stops accepting connections, while a request already in flight is still answered (both run on all six adapters), so a program that should stay up keeps it. Such a program waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
 (tokio feature `signal`); the [production guide](https://docs.rs/httpant/latest/httpant/guide/) also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
 The client sends a JSON body with `.json(&value)` (see below). A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
 

@@ -691,3 +691,43 @@ async fn dropping_the_running_server_stops_the_listener_on_every_adapter() {
         assert!(after.is_err(), "{id} still served after the drop");
     }
 }
+
+/// README "a request already in flight is still answered": a 1.5 s handler, the server dropped 300 ms into it, and the reply arrives whole, on
+/// every adapter. The control is the same request with the server kept (it is answered too), so the test says only that a drop does not cut it.
+#[tokio::test]
+async fn a_request_in_flight_when_the_server_is_dropped_is_still_answered_on_every_adapter() {
+    for id in IDS {
+        for dropped in [false, true] {
+            let server = Server::with_adapter(id)
+                .unwrap()
+                .get("/slow", || async {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    "done"
+                })
+                .bind("127.0.0.1:0")
+                .await
+                .unwrap();
+            let url = format!("http://{}/slow", server.addr());
+            let request = tokio::spawn(async move {
+                let client = Client::builder()
+                    .timeout(Duration::from_secs(10))
+                    .build()
+                    .unwrap();
+                let reply = client.get(url).send().await.unwrap();
+                (reply.status(), reply.text().await.unwrap())
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if dropped {
+                drop(server);
+            } else {
+                std::mem::forget(server);
+            }
+            let (status, body) = request.await.unwrap();
+            assert_eq!(
+                (status, body.as_str()),
+                (StatusCode::OK, "done"),
+                "{id}, dropped={dropped}"
+            );
+        }
+    }
+}
