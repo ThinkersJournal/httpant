@@ -27,12 +27,12 @@ cargo add httpant
 cargo add tokio --features macros,rt-multi-thread    # for #[tokio::main]
 ```
 
-The default build serves on hyper and needs no feature and no C compiler (only tokio, above). Features, all off by default (add with `--features a,b`):
+The default build serves on hyper and needs no feature and no C compiler (it does need `tokio`, from the `cargo add` above). Features, all off by default (add with `--features a,b`):
 
 | Feature | What it adds |
 |---|---|
 | `axum`, `actix-web`, `poem`, `salvo`, `warp` | serve on that web library instead of hyper (see [Choose the web library](#choose-the-web-library)) |
-| `tls` | terminate TLS in the server (rustls) from a `CertSource` (a trait, `httpant::server::CertSource`) you provide |
+| `tls` | terminate TLS in the server (rustls; not on warp, see [What it does not do](#what-it-does-not-do-yet)) from a `CertSource` (a trait, `httpant::server::CertSource`) you provide |
 | `http2` | HTTP/2 over TLS (needs `tls`) |
 | `https` | the client calls `https://` URLs |
 
@@ -118,7 +118,7 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-The client sends and reads JSON too: `.json(&value)` writes the body and sets `Content-Type: application/json` (unless you set one), and
+The client sends and reads JSON too: `.json(&value)` (any `serde::Serialize` value) writes the body and sets `Content-Type: application/json` (unless you set one), and
 `.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
 limit (`json_limited` sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
 `serde::Deserialize` (`cargo add serde --features derive`).
@@ -244,7 +244,7 @@ so the same program behaves the same on each. What each one does, as measured an
 - **Safe defaults, with an escape hatch.** Requests are limited before a handler runs: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB
   (`Limits`); `shutdown()` waits 30 s for requests in flight, then ends them. Raise or remove a limit with one call, in code that says so.
 - **Real HTTP.** Unknown methods are not turned into `GET`, every status code reaches the client as sent, repeated headers stay repeated, and
-  bodies stream. (The crate this replaces did none of these: [what it got wrong](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).)
+  bodies stream. (The crate this replaces, `web-server-abstraction`, did none of these: [what it got wrong](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).)
 - **Behind a proxy or CDN.** The client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list (`Server::trusted_proxies`); nobody
   is trusted by default. A handler reads the result from the request's extensions as `httpant::server::Origin` (client address, scheme, and whether it
   came through a trusted proxy).
@@ -272,7 +272,7 @@ needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. T
 
 ## Status
 
-Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI checks the default build, `tls`, `https` and every server adapter on it). No feature
+Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI checks the default build, `tls`, `http2`, `https` and every server adapter on it). No feature
 needs a newer compiler than that.
 [CHANGELOG](https://github.com/ThinkersJournal/httpant/blob/main/CHANGELOG.md), [design](https://github.com/ThinkersJournal/httpant/blob/main/docs/HTTPANT-DESIGN.md),
 [security policy](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
