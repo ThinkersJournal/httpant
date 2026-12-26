@@ -762,3 +762,37 @@ async fn the_builders_request_timeout_ends_a_request_the_peer_never_answers() {
         started.elapsed()
     );
 }
+
+/// README "`read_timeout`, 30 s, between body chunks", set on the builder: a peer that sends the head and three body bytes of ten and then goes quiet
+/// ends the read in `Error::ReadTimeout` at the builder's 300 ms, not at the 30 s default. A local listener, no network.
+#[tokio::test]
+async fn the_builders_read_timeout_ends_a_body_that_goes_quiet() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _quiet = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = conn.read(&mut buf).await;
+        let _ = conn
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
+            .await;
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    });
+    let client = Client::builder()
+        .read_timeout(Duration::from_millis(300))
+        .build()
+        .unwrap();
+    let res = client.get(format!("http://{addr}/")).send().await.unwrap();
+    let started = std::time::Instant::now();
+    let err = res.text().await.unwrap_err();
+    assert!(
+        matches!(err, Error::ReadTimeout(d) if d == Duration::from_millis(300)),
+        "{err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}
