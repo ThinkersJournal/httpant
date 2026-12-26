@@ -731,3 +731,34 @@ async fn a_request_in_flight_when_the_server_is_dropped_is_still_answered_on_eve
         }
     }
 }
+
+/// README "the request timeout (`timeout`, 30 s, until the response head arrives)", set on the builder: a peer that accepts the connection and
+/// never answers ends in `Error::Timeout` after the builder's 300 ms, not after the 30 s default. A local silent listener, no network.
+#[tokio::test]
+async fn the_builders_request_timeout_ends_a_request_the_peer_never_answers() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _silent = tokio::spawn(async move {
+        let (_conn, _) = listener.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    });
+    let client = Client::builder()
+        .timeout(Duration::from_millis(300))
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let err = client
+        .get(format!("http://{addr}/"))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::Timeout(d) if d == Duration::from_millis(300)),
+        "{err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}
