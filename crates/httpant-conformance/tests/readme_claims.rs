@@ -529,7 +529,7 @@ async fn the_smaller_of_the_server_limit_and_the_handler_limit_applies() {
     }
 }
 
-/// README "Change the limits with `Server::limits` and the 30 s with `Server::shutdown_grace`, in code that says so": a 3 MiB body is refused under the default 2 MiB limit and read in
+/// README "Change the limits with `Server::limits` and the 30 s with `Server::shutdown_grace`": a 3 MiB body is refused under the default 2 MiB limit and read in
 /// full once the one limit is raised to 4 MiB (a second server, same handler).
 #[tokio::test]
 async fn one_call_raises_a_limit_and_the_new_value_takes_effect() {

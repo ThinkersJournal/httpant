@@ -242,7 +242,7 @@ so the same program behaves the same on each. What each one does, as measured an
 [docs/CAPABILITY-MATRIX.md](https://github.com/ThinkersJournal/httpant/blob/main/docs/CAPABILITY-MATRIX.md).
 
 - **Safe defaults, with an escape hatch.** Requests are limited before a handler runs: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB
-  (`Limits`); `shutdown()` waits 30 s for requests in flight, then ends them. Change the limits with `Server::limits` and the 30 s with `Server::shutdown_grace`, in code that says so.
+  (`Limits`); `shutdown()` waits 30 s for requests in flight, then ends them. Change the limits with `Server::limits` and the 30 s with `Server::shutdown_grace`.
 - **Real HTTP.** Unknown methods are not turned into `GET`, every status code reaches the client as sent, repeated headers stay repeated, and
   bodies stream. (The crate this replaces, `web-server-abstraction`, did none of these: [what it got wrong](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).)
 - **Behind a proxy or CDN.** The client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list (`Server::trusted_proxies`); nobody
