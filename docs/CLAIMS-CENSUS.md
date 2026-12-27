@@ -49,6 +49,12 @@ A row marked **UNTESTED** or **PARTLY** is a ROADMAP candidate. Case numbers are
 | a slow client sending fewer bytes than the preface must not be held longer than the library would | not tested | **UNTESTED** |
 | "case 19 ... as case 18 does" and the 2026-11-01 PM ruling | decision records | not testable |
 
+## Status of the rows below (2026-12-27)
+
+- Row 1 (h2c without `http2`): test on branch `lane/h2c-no-http2`.
+- Row 2 (limits, redirect, ACME prefix, `Origin` over h2c): test on branch `lane/h2c-wrappers`, on hyper, axum, poem, salvo and warp. warp's redirect leg is **not asserted: needs a decision**. actix-web: not testable (no HTTP/2 is served; asking for h2c is refused by name, held by `tests/h2c.rs`).
+- The h2c tests are `#[cfg(feature = "http2")]` and CI's `httpant-server` steps run `--lib` and doctests only, so they have run on the lane's machine only until a CI step runs them.
+
 ## New rows from this census
 
 1. **h2c without the `http2` feature, on a real adapter**: `#![cfg(not(feature = "http2"))]` test in `httpant-server`: `Server::new().adapter("hyper").h2c(true).bind(..)` is `Error::H2cNotSupported`, and a cleartext listener answers the preface with HTTP/1.1 or closes. Needs a CI step that builds `httpant-server` without `http2` and runs integration tests (today's steps do not).
