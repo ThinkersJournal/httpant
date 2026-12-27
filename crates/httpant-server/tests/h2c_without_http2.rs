@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Without the `http2` feature of `httpant-server` no adapter serves cleartext HTTP/2, and asking for it is the named error, not a quiet HTTP/1.1
+//! Without the `http2` feature of `httpant-server` no adapter but warp serves cleartext HTTP/2, and asking for it is the named error, not a quiet HTTP/1.1
 //! server (`docs/CAPABILITY-MATRIX.md`, "Without the `http2` feature no adapter serves h2c"). `tests/h2c.rs` holds the feature-on side.
 #![cfg(not(feature = "http2"))]
 
@@ -27,7 +27,8 @@ const ADAPTERS: &[&str] = &[
 
 #[tokio::test]
 async fn asking_for_h2c_is_the_named_error_on_every_adapter() {
-    for id in ADAPTERS {
+    // warp is the exception: it serves h2c whatever the build and declares it, so asking is not an error (the test after the next one).
+    for id in ADAPTERS.iter().filter(|id| **id != "warp") {
         let err = Server::with_adapter(id)
             .unwrap()
             .h2c(true)

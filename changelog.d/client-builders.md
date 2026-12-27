@@ -4,6 +4,8 @@ The `http2` table row now says actix-web is served without HTTP/2 and that clear
 
 A code comment in `httpant-server` 0.10.10 and the capability matrix said actix-web has no HTTP/2; that was incorrect, actix-web 4.25 serves HTTP/2 by default and httpant leaves it off on purpose. The comment, the capability matrix and the H2C policy now say so. No behaviour changed.
 
-The capability matrix said no adapter serves cleartext HTTP/2 without the `http2` feature; warp does, in 0.10.10 as well, and the matrix now says so. The comment in `warp_adapter.rs` says the same.
+The capability matrix said no adapter serves cleartext HTTP/2 without the `http2` feature; warp does, in 0.10.10 as well, and the matrix now says so.
+
+warp's h2c declaration now matches what it serves.
 
 The HTTPS redirect now works for a warp server serving cleartext HTTP/2.
