@@ -51,6 +51,7 @@ jobs:
         run: |
           cargo test --locked -p httpant-server --lib
           cargo test --locked -p httpant-server --test h2c_without_http2
+          cargo test --locked -p httpant-server --features warp --test h2c_without_http2
 
       - name: httpant-client alone, without and with https (the feature must not change what the default build does)
         run: |
