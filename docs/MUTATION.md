@@ -195,6 +195,10 @@ Each row adds up (13 = 4 + 7 + 2; 5 = 0 + 0 + 1 + 4; 7 = 2 + 2 + 3).
 - **`adapter.rs`**: the one non-unviable mutant is `RunningServer::shutdown` -> `Ok(())`: **timeout, not an assertion kill**. Limit 150 s; the unmutated baseline took 129 s of test (ratio 1.16, one baseline sample, which never hung). So the mutant ended by hanging past the limit, or by a slow run; this is unconfirmed.
 - **client `lib.rs`** (limit 600 s; baseline 25 s build + 162 s test, no hang; a first attempt at 150 s hit its limit in the unmutated tree and tested nothing): the two misses are `ClientBuilder::connect_timeout` and `read_timeout` -> `Default::default()`. `readme_claims` checks the default constants and the `.timeout` builder method, never these two builders. No other test is claimed to kill them; not rerun with the client's own tests.
 
+### Client builder timeouts, N = 2 rerun (2026-12-27)
+
+`cargo-mutants` on `httpant-client` `lib.rs`, the client's own tests, `--features https`, `--timeout 600`, control list N = 2, baseline 114 s build + 3 s test, run finished 03:38:07Z at head `61080a6` (source unchanged since). Result: 2 mutants tested, 2 caught, 0 missed, 0 timeout, 0 unviable: `ClientBuilder::connect_timeout -> Default::default()` (`lib.rs:152`) and `ClientBuilder::read_timeout -> Default::default()` (`lib.rs:175`). Which test killed each was not read from the per-mutant logs. This supersedes the earlier "missed by `readme_claims` alone" note for these two only when the client's own tests are the test command.
+
 ### Not run yet
 
 Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
