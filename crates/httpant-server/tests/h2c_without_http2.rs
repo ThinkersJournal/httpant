@@ -89,3 +89,29 @@ async fn warp_answers_the_preface_with_http2_even_without_the_feature() {
     let answer = answer_to_preface("warp").await;
     assert!(is_http2_settings(&answer), "warp: {answer:?}");
 }
+
+/// What warp declares is what it serves: asking for h2c is not an error without the feature, because warp serves it whatever the build, and the
+/// connection that asked gets HTTP/2.
+#[cfg(feature = "warp")]
+#[tokio::test]
+async fn warp_declares_cleartext_http2_in_every_build_and_serves_it_when_asked() {
+    let server = Server::with_adapter("warp")
+        .unwrap()
+        .h2c(true)
+        .get("/", || async { "ok" })
+        .bind("127.0.0.1:0")
+        .await
+        .expect("warp declares h2c, so asking for it is not an error");
+    let mut tcp = TcpStream::connect(server.addr()).await.unwrap();
+    tcp.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        .await
+        .unwrap();
+    tcp.write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0]).await.unwrap();
+    let mut got = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_secs(5), tcp.read(&mut got))
+        .await
+        .unwrap_or(Ok(0))
+        .unwrap_or(0);
+    server.shutdown().await.unwrap();
+    assert!(is_http2_settings(&got[..n]), "warp: {:?}", &got[..n]);
+}
