@@ -40,7 +40,7 @@ impl ServerAdapter for WarpAdapter {
         // These adapters serve HTTP/1.1 only until their HTTP/2 slice; they never offer `h2` (conformance case 18).
         c.http2 = Support::No;
         // With the `http2` feature warp's connection builder serves h2c and `Accept` is private (`docs/H2C-POLICY.md`), so HTTPAnt cannot refuse it:
-        // `h2c_refusable: No`, said in the capability matrix. Without the feature it is HTTP/1.1 only, as everywhere. Conformance case 19 holds both.
+        // `h2c_refusable: No`, said in the capability matrix. Without the feature this still says `No`, while warp's own builder answers the HTTP/2 preface (`tests/h2c_without_http2.rs`). Conformance case 19 holds the feature-on side.
         c.h2c = if cfg!(feature = "http2") {
             Support::Yes
         } else {
