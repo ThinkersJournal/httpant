@@ -17,8 +17,28 @@ async fn main() -> httpant::Result<()> {
 
 That is the whole program. To try it: `cargo new hello && cd hello`, run the two `cargo add` commands under Install, replace the generated `src/main.rs` with the program, and `cargo run`.
 `127.0.0.1:0` asks the operating system for a free port, and `server.addr()` is the one it chose. The program prints nothing: it serves `hello`, fetches it and checks it with `assert_eq!`, so a run that exits with status 0 worked. It is compiled and run in this repository's CI, so it cannot rot.
-A handler returns anything that is `IntoResponse` (a `&str` here). `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
+A handler returns anything that is `IntoResponse` (a `&str` here). That is: `&'static str`, `String`, `Bytes`, `Vec<u8>`, `()`, a `StatusCode`, `Json<T>`, a whole `http::Response`, an `httpant::Error`, `(StatusCode, T)`, `(StatusCode, HeaderMap, T)` and `Result<T, E>` when both are themselves `IntoResponse`; nothing else is, so a type of your own needs its own `impl IntoResponse`. `httpant::Result<T>` is `Result<T, httpant::Error>`, and every `httpant::Error`
 prints (with `{}`) as a sentence that ends with what to do next.
+
+```rust
+# use httpant::http::{HeaderMap, StatusCode};
+# use httpant::{Bytes, Error, IntoResponse, Json};
+# fn is<T: IntoResponse>() {}
+# fn all() {
+is::<&'static str>();
+is::<String>();
+is::<Bytes>();
+is::<Vec<u8>>();
+is::<()>();
+is::<StatusCode>();
+is::<Json<Vec<u8>>>();
+is::<httpant::http::Response<String>>();
+is::<Error>();
+is::<(StatusCode, String)>();
+is::<(StatusCode, HeaderMap, String)>();
+is::<Result<String, Error>>();
+# }
+```
 
 ## Install
 
@@ -27,12 +47,12 @@ cargo add httpant
 cargo add tokio --features macros,rt-multi-thread    # for #[tokio::main]
 ```
 
-The default build serves on hyper and needs nothing else. Features, all off by default (add with `--features a,b`):
+The default build serves on hyper and needs no feature and no C compiler (it does need `tokio`, from the `cargo add` above). Features, all off by default (add with `--features a,b`):
 
 | Feature | What it adds |
 |---|---|
 | `axum`, `actix-web`, `poem`, `salvo`, `warp` | serve on that web library instead of hyper (see [Choose the web library](#choose-the-web-library)) |
-| `tls` | terminate TLS in the server (rustls) from a `CertSource` you provide |
+| `tls` | terminate TLS in the server (rustls; not on warp, see [What it does not do](#what-it-does-not-do-yet)) from a `CertSource` (a trait, `httpant::server::CertSource`) you provide |
 | `http2` | HTTP/2 over TLS (needs `tls`) |
 | `https` | the client calls `https://` URLs |
 
@@ -74,17 +94,35 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-A server program that should stay up waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
-(tokio feature `signal`); the guide also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
+`bind` starts serving and returns at once with a `RunningServer`; drop it and the server stops accepting connections, while a request already in flight is still answered (both run on all six adapters), so a program that should stay up keeps it. Such a program waits for something before it calls `shutdown()`: for Ctrl-C that is `tokio::signal::ctrl_c().await`
+(tokio feature `signal`); the [production guide](https://docs.rs/httpant/latest/httpant/guide/) also shows `SIGTERM`. The guide has a JSON handler and how the client sends headers and reads the status.
 The client sends a JSON body with `.json(&value)` (see below). A handler takes the body as a closure argument, `|Json(n): Json<Names>| async move { ... }`, where `Names` derives `serde::Deserialize` (add `serde` with the `derive` feature).
+
+A `*name` capture is read like a `:name` one, with `p.get("name")`. It is the rest of the path without its leading slash, empty when there is nothing after the prefix:
+
+```rust
+use httpant::{Client, PathParams, Server};
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new()
+        .get("/files/*path", |p: PathParams| async move { format!("[{}]", p.get("path").unwrap_or("?")) })
+        .bind("127.0.0.1:0")
+        .await?;
+    let base = format!("http://{}", server.addr());
+    let client = Client::new();
+    assert_eq!(client.get(format!("{base}/files/a/b.txt")).send().await?.text().await?, "[a/b.txt]");
+    assert_eq!(client.get(format!("{base}/files/")).send().await?.text().await?, "[]");
+    server.shutdown().await
+}
+```
 
 ## Status, headers, JSON and shared state
 
 A handler returns `()`, a `StatusCode`, a `&'static str`, a `String`, `Bytes`, a `Vec<u8>`, a `Response`, `(StatusCode, T)`, `(StatusCode, headers, T)` or a `Result<T, E>`
-of these. `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
-`httpant::http`, on both halves. A handler reads a JSON or form body by taking `Json<T>` or `Form<T>` as its last argument, and shared state by
+of these (`E` too: an `Err` is answered as its `E` would be). `headers` is a `HeaderMap` or an array of `(HeaderName, HeaderValue)`; one given there replaces the header of the same name that `T` sets. `StatusCode`, `header` and the other `http` types are in
+`httpant::http`, on the server and on the client. A handler reads a JSON or form body by taking `Json<T>` or `Form<T>` as its last argument, and shared state by
 taking `State<T>` (given once with `Server::state`; a closure's captures work too). Returning `Json(value)` writes any `serde::Serialize`
-value as `application/json` (the example builds its value with `cargo add serde_json`).
+value as `application/json` (the example builds its value with `serde_json`, which you add with `cargo add serde_json`).
 
 ```rust
 use httpant::http::{StatusCode, header::CONTENT_TYPE};
@@ -118,9 +156,45 @@ async fn main() -> httpant::Result<()> {
 }
 ```
 
-The client sends and reads JSON too: `.json(&value)` writes the body and sets `Content-Type: application/json` (unless you set one), and
+A handler can take several of these as arguments: the capture and the shared value first, and the body (`Json<T>` or `Form<T>`, which consumes
+the request) last. `Server::state(value)` needs `T: Clone + Send + Sync + 'static`, so put anything large behind an `Arc`; A `Form<T>` is read from an `application/x-www-form-urlencoded` body (`415` for any other content type), `T` derives `serde::Deserialize`:
+
+```rust
+use httpant::http::header::CONTENT_TYPE;
+use httpant::{Client, Form, PathParams, Server, State};
+use serde::Deserialize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Deserialize)]
+struct Signup {
+    name: String,
+}
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let joined = Arc::new(AtomicUsize::new(0));
+    let server = Server::new()
+        .state(joined)
+        .post("/teams/:team", |p: PathParams, State(joined): State<Arc<AtomicUsize>>, Form(who): Form<Signup>| async move {
+            let n = joined.fetch_add(1, Ordering::SeqCst) + 1;
+            format!("{} joined {} (member {n})", who.name, p.get("team").unwrap_or(""))
+        })
+        .bind("127.0.0.1:0")
+        .await?;
+    let url = format!("http://{}/teams/red", server.addr());
+    let client = Client::new();
+    let form = |body: &'static str| client.post(url.clone()).header(CONTENT_TYPE, "application/x-www-form-urlencoded").body(body);
+    assert_eq!(form("name=ada").send().await?.text().await?, "ada joined red (member 1)");
+    assert_eq!(form("name=grace").send().await?.text().await?, "grace joined red (member 2)");
+    assert_eq!(client.post(url).body("name=x").send().await?.status(), 415);
+    server.shutdown().await
+}
+```
+
+The client sends and reads JSON too: `.json(&value)` (any `serde::Serialize` value) writes the body and sets `Content-Type: application/json` (unless you set one), and
 `.json::<T>()` on the reply reads it into a type, after checking that the reply says it is JSON. A reply that is not JSON, one over the size
-limit (`json_limited` sets it) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
+limit (2 MiB; `.json_limited::<T>(max_bytes)` on the reply sets another) or one that does not fit `T` is an error that says which (for a text reply: `the response is not JSON (its content type is text/plain): read it as text or bytes instead`); none of them echoes the body. `T` derives
 `serde::Deserialize` (`cargo add serde --features derive`).
 
 ```rust
@@ -150,7 +224,7 @@ async fn main() -> httpant::Result<()> {
 ```
 
 A client can look host names up your own way, for a test or for custom DNS: implement `Resolve` (a host name in, addresses out) and give it to the
-builder with `.resolver(..)`. It is asked for names only, never for an IP address written in the URL. The private-address guard still wraps it: with
+builder with `.resolver(..)`. It is asked for names only, never for an IP address written in the URL. The private-address guard (the `refuse_private_addresses(true)` option, described under [What it does not do](#what-it-does-not-do-yet)) still wraps it: with
 `refuse_private_addresses(true)` the addresses your resolver returns are filtered like the system's, so a name that resolves only to a private address
 is refused with `Error::PrivateAddress`, and the address a connection really reaches is checked again.
 
@@ -200,7 +274,7 @@ async fn main() -> httpant::Result<()> {
 
 To run the same program on axum, take two steps: add the feature (`cargo add httpant --features axum`) and change the id in the code. The request is
 served by axum; the client and the handler are the same. `Server::adapter_id()` says which library a server will run on (it is how a start-up log can
-show the id that came from your settings). Without the feature the id is a different mistake, described next. This block is compiled by `cargo test --doc`
+show the id that came from your settings). Naming an id whose feature is off is a different mistake from naming one that does not exist; both are described next. This block is compiled by `cargo test --doc`
 and the same program is run, with axum on, by a test in `crates/httpant-conformance/tests/readme_claims.rs`:
 
 ```rust,no_run
@@ -232,7 +306,7 @@ fn main() {
 ```
 
 Past the first program: the [production guide](https://docs.rs/httpant/latest/httpant/guide/) ([source](https://github.com/ThinkersJournal/httpant/blob/main/src/guide.md)):
-routing, errors, shutting down on a signal, layers, limits, TLS, and what is not offered.
+routing, errors, shutting down on a signal, layers (Tower middleware, added with `Server::layer`), limits, TLS, and what is not offered.
 What is defended by default and what is your job: [SECURITY.md](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).
 
 ## What you get
@@ -241,38 +315,135 @@ Every web library sits behind the same **conformance suite** (26 server cases an
 so the same program behaves the same on each. What each one does, as measured and not as claimed:
 [docs/CAPABILITY-MATRIX.md](https://github.com/ThinkersJournal/httpant/blob/main/docs/CAPABILITY-MATRIX.md).
 
-- **Safe defaults, with an escape hatch.** Requests are limited before a handler runs: target 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB
-  (`Limits`); `shutdown()` waits 30 s for requests in flight, then ends them. Raise or remove a limit with one call, in code that says so.
+- **Safe defaults, with an escape hatch.** Requests are limited before a handler runs: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB
+  (`Limits`); `shutdown()` waits 30 s for requests in flight, then ends them. Change the limits with `Server::limits` and the 30 s with `Server::shutdown_grace`.
 - **Real HTTP.** Unknown methods are not turned into `GET`, every status code reaches the client as sent, repeated headers stay repeated, and
-  bodies stream. (The crate this replaces did none of these: [what it got wrong](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).)
-- **Behind a proxy or CDN.** The client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list; nobody
+  bodies stream. (The crate this replaces, `web-server-abstraction`, did none of these: [what it got wrong](https://github.com/ThinkersJournal/httpant/blob/main/docs/WEB-SERVER-ABSTRACTION-KNOWN-ISSUES.md).)
+- **Behind a proxy or CDN.** The client address and scheme are believed from `X-Forwarded-For` / `X-Forwarded-Proto` only from peers you list (`Server::trusted_proxies`); nobody
   is trusted by default. A handler reads the result from the request's extensions as `httpant::server::Origin` (client address, scheme, and whether it
   came through a trusted proxy).
 - **TLS in the server** (feature `tls`, rustls): certificates come from a `CertSource` you provide, asked once per handshake, so a renewed certificate
   serves the next connection with no restart. HTTP/2 over TLS (feature `http2`), the ACME HTTP-01 and TLS-ALPN-01 hooks, a port-80 redirect, audit
   events and a read-back of what a listener really serves are there too. HTTPAnt does not do ACME, storage or renewal: that is the source's job.
-- **A client half** with the same shape: `Client::new().get(url).send().await?`. `Client::builder()` sets the connect, request and read timeouts
-  (all finite by default); `.bearer(token)` keeps the token out of `Debug` and out of every error, as does the query string of a URL.
+- **A client half** with the same shape: `Client::new().get(url).send().await?`. `Client::builder()` sets the connect timeout (`connect_timeout`, 10 s), the request timeout (`timeout`, 30 s, until the response head arrives) and the read
+  timeout (`read_timeout`, 30 s, between chunks of the body), each a `Duration` and all finite by default; `.bearer(token)` keeps the token out of `Debug` and out of every error, and the same holds for a URL's query string.
 
 **Building `tls` or `https`** compiles AWS-LC, a C library (rustls with the `aws-lc-rs` provider), so the build needs a C compiler; NASM is not
 needed on Windows. The key exchange prefers the post-quantum `X25519MLKEM768`. To use another rustls provider, install it as the process default
 (`CryptoProvider::install_default`) before you build a server or a client; HTTPAnt uses that one instead. The default build needs none of this.
 
+**Writing a `CertSource`** (feature `tls`; the example also needs `https` and `rcgen` to run, so it makes its own throwaway certificate). The trait has one
+method you must write, `cert_for(server_name)`: it answers the name in the client's hello with `Ok(Some(cert))`, or `Ok(None)` for a name it does not
+serve (that handshake is refused; no other name's certificate is used instead). `FixedCert` is the one-certificate source. Give a source to the
+server with `.tls(TlsAcceptor::new(source))`. A real source reads the PEM files your certificate tool writes.
+
+```rust
+# #[cfg(all(feature = "tls", feature = "https"))]
+use httpant::server::{CertSource, CertSourceError, ServerCert, TlsAcceptor};
+# #[cfg(all(feature = "tls", feature = "https"))]
+use httpant::{BoxFuture, Client, Server};
+# #[cfg(all(feature = "tls", feature = "https"))]
+use std::{collections::HashMap, sync::Arc};
+
+# #[cfg(all(feature = "tls", feature = "https"))]
+struct ByName(HashMap<String, Arc<ServerCert>>);
+
+# #[cfg(all(feature = "tls", feature = "https"))]
+impl CertSource for ByName {
+    fn cert_for<'a>(
+        &'a self,
+        server_name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Option<Arc<ServerCert>>, CertSourceError>> {
+        let found = server_name.and_then(|name| self.0.get(name)).cloned();
+        Box::pin(async move { Ok(found) })
+    }
+}
+
+# #[cfg(all(feature = "tls", feature = "https"))]
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("a test certificate");
+    let (chain, key) = (made.cert.pem(), made.signing_key.serialize_pem());
+    let cert = Arc::new(ServerCert::from_pem(chain.as_bytes(), key.as_bytes())?);
+
+    let source = ByName(HashMap::from([("localhost".to_owned(), cert)]));
+    let server = Server::new()
+        .tls(TlsAcceptor::new(source))
+        .get("/", || async { "over TLS" })
+        .bind("127.0.0.1:0")
+        .await?;
+
+    let client = Client::builder().add_root_pem(chain).build()?;
+    let url = format!("https://localhost:{}/", server.addr().port());
+    assert_eq!(client.get(url).send().await?.text().await?, "over TLS");
+    server.shutdown().await
+}
+# #[cfg(not(all(feature = "tls", feature = "https")))]
+# fn main() {}
+```
+
+**`http2` without `tls`** builds and runs: the feature adds HTTP/2 over TLS when `tls` is on, and without `tls` the server stays cleartext. A cleartext
+listener on hyper, axum, poem or salvo serves HTTP/1.1 only, until you ask for HTTP/2 by prior knowledge (h2c) with `Server::h2c(true)` (needs `http2`); HTTP/1.1 clients are served
+either way. warp cannot refuse it, so it serves h2c whether or not you ask. actix-web has no HTTP/2: `h2c(true)` makes `bind` fail with `Error::H2cNotSupported` instead of
+serving HTTP/1.1 where you asked for h2c. Run (`tests/h2c.rs`, one adapter at a time with only `http2` on): hyper, axum, poem and salvo are off by default with HTTP/1.1 unaffected
+and serve a real HTTP/2 client once `h2c(true)` is set; warp and actix-web behave as just said.
+
+```rust
+# #[cfg(feature = "http2")]
+use httpant::{Client, Server};
+
+# #[cfg(feature = "http2")]
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let server = Server::new().h2c(true).get("/", || async { "hello" }).bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/", server.addr());
+    assert_eq!(Client::new().get(url).send().await?.text().await?, "hello"); // an HTTP/1.1 client, still served
+    server.shutdown().await
+}
+# #[cfg(not(feature = "http2"))]
+# fn main() {}
+```
+
+**Behind a proxy** (`Server::trusted_proxies`, which takes a `TrustedProxies`): `TrustedProxies::none()` trusts nobody, and `.parse("10.0.0.0/8")`, `.address(ip)` or `.network(ip, prefix)` add
+peers. A handler reads the result as `req.extensions().get::<Origin>()` (a `Copy` value with `client`, `scheme` and `via_trusted_proxy`). The same request, from a trusted peer and from an untrusted one:
+
+```rust
+use httpant::server::{Origin, TrustedProxies};
+use httpant::{Client, Request, Server};
+
+async fn seen(req: Request) -> String {
+    let origin = req.extensions().get::<Origin>().copied().expect("the server sets it");
+    format!("{} {:?} {}", origin.client, origin.scheme, origin.via_trusted_proxy)
+}
+
+#[tokio::main]
+async fn main() -> httpant::Result<()> {
+    let trusting = TrustedProxies::none().parse("127.0.0.1").expect("an address");
+    let behind = Server::new().trusted_proxies(trusting).get("/", seen).bind("127.0.0.1:0").await?;
+    let alone = Server::new().get("/", seen).bind("127.0.0.1:0").await?;
+    let ask = |addr| Client::new().get(format!("http://{addr}/")).header("x-forwarded-for", "203.0.113.9").header("x-forwarded-proto", "https");
+    assert_eq!(ask(behind.addr()).send().await?.text().await?, "203.0.113.9 Https true");
+    assert_eq!(ask(alone.addr()).send().await?.text().await?, "127.0.0.1 Http false");
+    behind.shutdown().await?;
+    alone.shutdown().await
+}
+```
+
 ## What it does not do (yet)
 
 - It is not a web framework: no ORM, auth, sessions or templating.
 - The client calls `https://` only with the `https` feature (`cargo add httpant --features https`): rustls, TLS 1.2 and 1.3, the bundled Mozilla
-  roots (or, opt-in, the operating system's store: `root_store(RootStore::Os | Both)`) plus any CA you add with `add_root_pem`, the certificate and the host name verified, and no switch to turn that off. **rustls does not check
+  roots (or, opt-in, the operating system's store: `root_store(RootStore::Os)` or `RootStore::Both`) plus any CA you add with `add_root_pem`, the certificate and the host name verified, and no switch to turn that off. **rustls does not check
   certificate revocation**, so a certificate that was revoked but has not expired is still accepted. Without the feature an `https://` URL is an error
   that names it. The client follows no redirects unless you ask: `follow_redirects(max)` (never from https to http; credentials dropped when the scheme, host or port changes; a streamed body is not resent). It uses a proxy only if you call `proxy("http://host:port")` (https URLs, by CONNECT; a plain http URL is then an error, and the private-address guard then judges the proxy, which `build` makes you acknowledge with `guard_judges_proxy(true)`). For a URL someone else chose (a health probe), `Client::builder().refuse_private_addresses(true)` refuses loopback, private-network, link-local (the cloud metadata address) and other non-public addresses, judged on the address actually connected to.
-- TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge that terminates it, and refuses a TLS acceptor by name
+- TLS termination is in hyper, axum, actix-web, poem and salvo; warp serves behind an edge (a proxy or CDN in front of the program) that terminates it, and refuses a TLS acceptor by name
   instead of serving in clear. rocket is not supported: it answers an unknown method such as `PROPFIND` with `400` before a route is tried
   ([measured](https://github.com/ThinkersJournal/httpant/blob/main/docs/ROCKET-PROBE.md)).
 - Cleartext HTTP/2 is not uniform across the libraries (the matrix shows which accept it). actix-web terminates TLS but speaks HTTP/1.1 only: its HTTP/2 needs the `h2` 0.3 line, which has an advisory with no fix in that line (RUSTSEC-2026-0258), so that feature is left off and no `h2` 0.3 is in this repository's `Cargo.lock` (a test checks it).
 
 ## Status
 
-Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI builds the default build on it). No feature
+Pre-1.0: a breaking change bumps the second number (0.5 to 0.6). Minimum supported Rust version: 1.95 (`rust-version` in `Cargo.toml`; CI checks the default build, `tls`, `http2`, `https` and every server adapter on it). No feature
 needs a newer compiler than that.
 [CHANGELOG](https://github.com/ThinkersJournal/httpant/blob/main/CHANGELOG.md), [design](https://github.com/ThinkersJournal/httpant/blob/main/docs/HTTPANT-DESIGN.md),
 [security policy](https://github.com/ThinkersJournal/httpant/blob/main/SECURITY.md).

@@ -103,6 +103,9 @@ jobs:
       - name: cargo check on the minimum version, tls and https on
         run: cargo check --locked -p httpant -p httpant-client --features httpant/tls,httpant/https,httpant-client/https --all-targets
 
+      - name: cargo check on the minimum version, every server adapter on (the README says no feature needs a newer compiler)
+        run: cargo check --locked -p httpant-server --features tls,http2,axum,poem,salvo,actix-web,warp --all-targets
+
   # `tls` and `https` compile AWS-LC, a C library, so a static musl build is its own thing to prove.
   musl:
     name: Linux musl (tls, https, http2)

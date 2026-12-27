@@ -130,7 +130,7 @@ async fn an_unknown_method_is_never_answered_as_get_on_every_adapter() {
     }
 }
 
-/// "Safe defaults ...: target 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB (`Limits`)": the numbers, then the enforcement on every
+/// "Safe defaults ...: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB (`Limits`)": the numbers, then the enforcement on every
 /// adapter. (The 30 s is checked as a constant and wired by `adapter.rs`; waiting it out is not run.)
 #[test]
 fn the_readme_default_numbers_are_the_defaults() {
@@ -284,7 +284,7 @@ async fn the_client_follows_no_redirect_unless_asked() {
     let _ = server.shutdown().await;
 }
 
-/// "`.bearer(token)` keeps the token out of `Debug` and out of every error, as does the query string of a URL."
+/// "`.bearer(token)` keeps the token out of `Debug` and out of every error, and the same holds for a URL's query string."
 #[tokio::test]
 async fn the_bearer_token_and_the_query_never_appear_in_debug_or_errors() {
     let dead = {
@@ -529,7 +529,7 @@ async fn the_smaller_of_the_server_limit_and_the_handler_limit_applies() {
     }
 }
 
-/// README "Raise or remove a limit with one call, in code that says so": a 3 MiB body is refused under the default 2 MiB limit and read in
+/// README "Change the limits with `Server::limits` and the 30 s with `Server::shutdown_grace`": a 3 MiB body is refused under the default 2 MiB limit and read in
 /// full once the one limit is raised to 4 MiB (a second server, same handler).
 #[tokio::test]
 async fn one_call_raises_a_limit_and_the_new_value_takes_effect() {
@@ -646,5 +646,119 @@ fn the_readme_minimum_rust_version_is_the_cargo_one() {
     assert_eq!(
         said, declared,
         "README Status says {said}, Cargo.toml says {declared}"
+    );
+}
+
+/// README "`connect_timeout`, 10 s ... `timeout`, 30 s ... `read_timeout`, 30 s": the defaults the client starts with.
+#[test]
+fn the_client_timeout_defaults_are_the_ones_the_readme_gives() {
+    assert_eq!(
+        httpant_client::DEFAULT_CONNECT_TIMEOUT,
+        Duration::from_secs(10)
+    );
+    assert_eq!(httpant_client::DEFAULT_TIMEOUT, Duration::from_secs(30));
+    assert_eq!(
+        httpant_client::DEFAULT_READ_TIMEOUT,
+        Duration::from_secs(30)
+    );
+}
+
+/// README "`bind` starts the server and returns at once; dropping what it returns stops the listener": a request is served before the drop (the
+/// control: the server was up) and refused to connect 500 ms after it, on every adapter. Whether a request in flight is finished is not run here.
+#[tokio::test]
+async fn dropping_the_running_server_stops_the_listener_on_every_adapter() {
+    for id in IDS {
+        let server = Server::with_adapter(id)
+            .unwrap()
+            .get("/", || async { "hi" })
+            .bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let addr = server.addr();
+        let client = Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let before = client.get(format!("http://{addr}/")).send().await;
+        assert_eq!(
+            before.map(|r| r.status()).ok(),
+            Some(StatusCode::OK),
+            "{id} before the drop"
+        );
+        drop(server);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let after = client.get(format!("http://{addr}/")).send().await;
+        assert!(after.is_err(), "{id} still served after the drop");
+    }
+}
+
+/// README "a request already in flight is still answered": a 1.5 s handler, the server dropped 300 ms into it, and the reply arrives whole, on
+/// every adapter. The control is the same request with the server kept (it is answered too), so the test says only that a drop does not cut it.
+#[tokio::test]
+async fn a_request_in_flight_when_the_server_is_dropped_is_still_answered_on_every_adapter() {
+    for id in IDS {
+        for dropped in [false, true] {
+            let server = Server::with_adapter(id)
+                .unwrap()
+                .get("/slow", || async {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    "done"
+                })
+                .bind("127.0.0.1:0")
+                .await
+                .unwrap();
+            let url = format!("http://{}/slow", server.addr());
+            let request = tokio::spawn(async move {
+                let client = Client::builder()
+                    .timeout(Duration::from_secs(10))
+                    .build()
+                    .unwrap();
+                let reply = client.get(url).send().await.unwrap();
+                (reply.status(), reply.text().await.unwrap())
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if dropped {
+                drop(server);
+            } else {
+                std::mem::forget(server);
+            }
+            let (status, body) = request.await.unwrap();
+            assert_eq!(
+                (status, body.as_str()),
+                (StatusCode::OK, "done"),
+                "{id}, dropped={dropped}"
+            );
+        }
+    }
+}
+
+/// README "the request timeout (`timeout`, 30 s, until the response head arrives)", set on the builder: a peer that accepts the connection and
+/// never answers ends in `Error::Timeout` after the builder's 300 ms, not after the 30 s default. A local silent listener, no network.
+#[tokio::test]
+async fn the_builders_request_timeout_ends_a_request_the_peer_never_answers() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _silent = tokio::spawn(async move {
+        let (_conn, _) = listener.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    });
+    let client = Client::builder()
+        .timeout(Duration::from_millis(300))
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let err = client
+        .get(format!("http://{addr}/"))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::Timeout(d) if d == Duration::from_millis(300)),
+        "{err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
     );
 }

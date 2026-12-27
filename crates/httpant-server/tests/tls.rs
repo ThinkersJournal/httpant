@@ -784,7 +784,7 @@ impl CertSource for Counting {
     }
 }
 
-/// README: "certificates come from a `CertSource` you provide, asked once per handshake". Each new connection is one handshake, so the source
+/// README: "certificates come from a `CertSource` (a trait, `httpant::server::CertSource`) you provide, asked once per handshake". Each new connection is one handshake, so the source
 /// is asked once after the first and three times after three; a server nobody has connected to has asked nobody.
 #[tokio::test]
 async fn the_cert_source_is_asked_once_per_handshake() {

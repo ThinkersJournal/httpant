@@ -262,6 +262,25 @@ mod tests {
                     format!("{}|{}|{}|{}", p.0, m["id"], h.len(), g.name)
                 },
             )
+            // The same four extractors in two other orders; only the body is last.
+            .post(
+                "/order-a/:id",
+                |h: HeaderMap,
+                 Path(m): Path<HashMap<String, String>>,
+                 State(p): State<Prefix>,
+                 Json(g): Json<Greeting>| async move {
+                    format!("{}|{}|{}|{}", p.0, m["id"], h.len(), g.name)
+                },
+            )
+            .post(
+                "/order-b/:id",
+                |Path(m): Path<HashMap<String, String>>,
+                 State(p): State<Prefix>,
+                 h: HeaderMap,
+                 Json(g): Json<Greeting>| async move {
+                    format!("{}|{}|{}|{}", p.0, m["id"], h.len(), g.name)
+                },
+            )
             .state(Prefix("s"))
     }
 
@@ -450,6 +469,18 @@ mod tests {
     async fn state_reaches_the_handler_next_to_other_extractors() {
         let got = send(&router(), "/all/9", &[JSON], br#"{"name":"n"}"#).await;
         assert_eq!(got, (200, "s|9|1|n".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn the_order_of_state_path_and_headers_before_the_body_does_not_matter() {
+        let want = (200, "s|9|1|n".to_owned());
+        for uri in ["/all/9", "/order-a/9", "/order-b/9"] {
+            assert_eq!(
+                send(&router(), uri, &[JSON], br#"{"name":"n"}"#).await,
+                want,
+                "{uri}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -173,6 +173,28 @@ Confirmed killed by the rerun, by name (all 6): `:213` `Router::put`, `:218` `pa
 Still **timeouts, not assertion kills**: `:104` and `:107` `+=` to `*=` in `decode_segment` (the index never advances, so the loop never ends). The bounded test (`decoding_a_segment_ends_on_bounded_input`) was meant to turn them into failures after 5 s,
 but the run still stopped them at its timeout; the cause (the mutant's thread keeps pushing into a growing buffer while the run waits) was not checked.
 
+### `httpant-core` `response.rs` and `error.rs` (measured 2026-12-26 at main 25aa47a, cargo-mutants 27.1.0, Windows)
+
+`response.rs`: 13 mutants (every `into_response` and `with_type` replaced by `Default::default()`): 12 caught, 1 missed, 0 timeouts, 0 unviable (13 = 12 + 1). Missed: `:39` `<impl IntoResponse for ()>::into_response` -> `Default::default()`. Reasoned equivalent, not proven: `Response::default()` is `http::Response::new(Body::default())` and `Body::default()` is `Body::empty()` (`body.rs:164`), the same value the original returns. `error.rs`: 1 mutant (`Error::status` -> `Default::default()`), caught. Lines of #122 changed in `router.rs`, `error.rs`, `response.rs` and the server `lib.rs` hold no mutant (`--in-diff` lists none; control: `router.rs` unfiltered lists 75): they are error message text and test code.
+
+**Minimum Rust, run 2026-12-26** (`cargo +1.95.0 check --locked --all-targets`, rustc 1.95.0 59807616e, a compile check and not a test run): CI's two steps' packages (default, and `httpant/tls,httpant/https,httpant-client/https`) and `httpant-server` with `tls,http2,axum,poem,salvo,actix-web,warp` all finished, rc 0.
+
+### The new README-claims tests, `readme_claims` alone as the test command (measured 2026-12-26 at `61080a6`, cargo-mutants 27.1.0, Windows)
+
+`git diff origin/main...HEAD` changes no `src` line, so `--list --in-diff` lists 0 mutants ("No mutants to filter"); the control that the tool lists anything is `edge.rs` unfiltered, 31. These runs therefore mutate the code the new tests aim at, by name filter `timeout|Origin|TrustedProxies|trusted|contains|unmap|drop|Drop|addr|shutdown|abort`, and kill only with `cargo test -p httpant-server -- -p httpant-conformance --test readme_claims` (cargo-mutants always adds `--package=<mutated>`, so the conformance package is added after `--`). Four earlier attempts used `--test-package`, `--test-workspace` and `--workspace`; each failed in the unmutated tree, so their totals of 0 say nothing about the tests and are not counted here.
+
+| File | Control (list) | Tested | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|---|
+| server `edge.rs` | 31 unfiltered, 13 filtered | 13 | 4 | 7 | 0 | 2 |
+| server `adapter.rs` | 5 filtered | 5 | 0 | 0 | 1 | 4 |
+| client `lib.rs` | 124 unfiltered, 7 filtered | 7 | 2 | 2 | 0 | 3 |
+
+Each row adds up (13 = 4 + 7 + 2; 5 = 0 + 0 + 1 + 4; 7 = 2 + 2 + 3).
+
+- **`edge.rs` misses** (seven, "not exercised by `readme_claims`", not "killed elsewhere"): `:65` `TrustedProxies::none`, `:77` `network`, `:78` three `>` mutants, `:87` `parse`, `:201` the `Origin` `scheme` field in `wrap`. Rerun of exactly these seven (control list N = 7) with the `edge.rs` unit tests as the test command (`cargo test -p httpant-server --features tls -- --lib`, baseline 125 s build + 2 s test): 5 caught, 2 missed. Missed: `:65` `none` -> `Default::default()`, reasoned equivalent (the body is `Self::default()`), not proven; and `:201` `delete field scheme` in `wrap`, which runs only for a TLS connection and which `--lib` does not reach. Run alone with `--features tls` and `-- --test tls --test redirect --test tls_isolation` (control list N = 1, limit 600 s, baseline 98 s build + 4 s test): 1 tested, **1 caught**, by `every_tls_adapter_serves_https_and_says_so` (`tests/tls.rs:123`), the only failure in that mutant's log (`tls` 14 passed, 1 failed).
+- **`adapter.rs`**: the one non-unviable mutant is `RunningServer::shutdown` -> `Ok(())`: **timeout, not an assertion kill**. Limit 150 s; the unmutated baseline took 129 s of test (ratio 1.16, one baseline sample, which never hung). So the mutant ended by hanging past the limit, or by a slow run; this is unconfirmed.
+- **client `lib.rs`** (limit 600 s; baseline 25 s build + 162 s test, no hang; a first attempt at 150 s hit its limit in the unmutated tree and tested nothing): the two misses are `ClientBuilder::connect_timeout` and `read_timeout` -> `Default::default()`. `readme_claims` checks the default constants and the `.timeout` builder method, never these two builders. No other test is claimed to kill them; not rerun with the client's own tests.
+
 ### Not run yet
 
 Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
