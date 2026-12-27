@@ -179,6 +179,10 @@ but the run still stopped them at its timeout; the cause (the mutant's thread ke
 
 **Minimum Rust, run 2026-12-26** (`cargo +1.95.0 check --locked --all-targets`, rustc 1.95.0 59807616e, a compile check and not a test run): CI's two steps' packages (default, and `httpant/tls,httpant/https,httpant-client/https`) and `httpant-server` with `tls,http2,axum,poem,salvo,actix-web,warp` all finished, rc 0.
 
+### Client builder timeouts, N = 2 rerun (2026-12-27)
+
+`cargo-mutants` on `httpant-client` `lib.rs`, the client's own tests, `--features https`, `--timeout 600`, control list N = 2, baseline 114 s build + 3 s test, run finished 03:38:07Z at head `61080a6` (source unchanged since). Result: 2 mutants tested, 2 caught, 0 missed, 0 timeout, 0 unviable: `ClientBuilder::connect_timeout -> Default::default()` (`lib.rs:152`) and `ClientBuilder::read_timeout -> Default::default()` (`lib.rs:175`). Which test killed each was not read from the per-mutant logs. This supersedes the earlier "missed by `readme_claims` alone" note for these two only when the client's own tests are the test command.
+
 ### Not run yet
 
 Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
