@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-12-27
+
+The minimum-Rust CI job also checks `httpant-server` with every adapter feature on 1.95.0, so the README sentence "No feature needs a newer compiler" has a check behind it; run once by hand (rc 0) before this was added. `docs/MUTATION.md` records the `response.rs` and `error.rs` mutation runs (12 + 1 caught, 1 missed as reasoned equivalent).
+The README gains runnable examples (a `CertSource`, `http2` without `tls`, `*name`, `State`/`Form`, trusted proxies and `Origin`, the `IntoResponse` types) and says what the client's timeouts, `bind` and dropping the server do; new tests in `readme_claims` and the core extractors check those claims, and `docs/FRESH-EYES-TRIAL.md` records the reader trial (stopped at 7 rounds, not converged; last edits not re-read). Three README sentences are reworded so they cannot be misread (the line beside the `tokio` install, the request-target and query-string sentence, and the `root_store(RootStore::Os)` or `RootStore::Both` options); what they describe is unchanged. No library code changes.
+
 ## [0.11.0] - 2026-12-25
 
 **Breaking (pre-1.0 rule, second number):** the minimum supported Rust version is now **1.95** (was 1.89): `rust-version` in `Cargo.toml` and the `msrv` CI job. Reason: take the newest dependencies at all times, starting with `mime-infer` 4.1.0, which needs 1.95. `Cargo.lock` is refreshed (21 entries, including `tokio` 1.55.0, `actix-web` 4.24.2, `actix-http` 3.23.3). No API changes.
