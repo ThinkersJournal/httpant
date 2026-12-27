@@ -47,8 +47,10 @@ jobs:
       - name: cargo test
         run: cargo test --locked --no-fail-fast
 
-      - name: httpant-server alone (hyper only, no optional adapters)
-        run: cargo test --locked -p httpant-server --lib
+      - name: httpant-server alone (hyper only, no optional adapters; the h2c test for a build without `http2` only runs here, the workspace build has it on)
+        run: |
+          cargo test --locked -p httpant-server --lib
+          cargo test --locked -p httpant-server --test h2c_without_http2
 
       - name: httpant-client alone, without and with https (the feature must not change what the default build does)
         run: |

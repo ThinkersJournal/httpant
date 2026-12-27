@@ -52,7 +52,7 @@ A row marked **UNTESTED** or **PARTLY** is a ROADMAP candidate. Case numbers are
 ## Status of the rows below (2026-12-27)
 
 - Row 1 (h2c without `http2`): test on branch `lane/h2c-no-http2`.
-- Row 2 (limits, redirect, ACME prefix, `Origin` over h2c): test on branch `lane/h2c-wrappers`, on hyper, axum, poem, salvo and warp. warp's redirect leg is **not asserted: needs a decision**. actix-web: not testable (no HTTP/2 is served; asking for h2c is refused by name, held by `tests/h2c.rs`).
+- Row 2 (limits, redirect, ACME prefix, `Origin` over h2c): test on branch `lane/h2c-wrappers`, on hyper, axum, poem, salvo and warp, all four claims including the HTTPS redirect (308 and `Location` for a listed host, 421 for an unlisted one). actix-web: not testable (no HTTP/2 is served; asking for h2c is refused by name, held by `tests/h2c.rs`).
 - The h2c tests are `#[cfg(feature = "http2")]` and CI's `httpant-server` steps run `--lib` and doctests only, so they have run on the lane's machine only until a CI step runs them.
 
 ## New rows from this census
