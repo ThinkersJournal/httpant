@@ -183,9 +183,17 @@ but the run still stopped them at its timeout; the cause (the mutant's thread ke
 
 `cargo-mutants` on `httpant-client` `lib.rs`, the client's own tests, `--features https`, `--timeout 600`, control list N = 2, baseline 114 s build + 3 s test, run finished 03:38:07Z at head `61080a6` (source unchanged since). Result: 2 mutants tested, 2 caught, 0 missed, 0 timeout, 0 unviable: `ClientBuilder::connect_timeout -> Default::default()` (`lib.rs:152`) and `ClientBuilder::read_timeout -> Default::default()` (`lib.rs:175`). Killing tests, read from each mutant's own log (`mutants.out/log/*.log`, the `FAILED` lines; the run had 77 lib tests, baseline 77 passed): `connect_timeout` (`lib.rs:152`) failed `tests::the_builder_setters_each_store_their_value_and_build_carries_them_to_the_client` (assertion at `lib.rs:1109`) and `resolve::tests::a_client_built_to_refuse_private_addresses_refuses_a_custom_answer_that_is_private` (`resolve.rs:196`, the log shows a DNS error for `10.0.0.5`; why that test fails under this mutant was not investigated); `read_timeout` (`lib.rs:175`) failed the same setters test and `tests::a_body_that_goes_quiet_ends_in_a_read_timeout_error` (`lib.rs:874`, `started.elapsed() < 5 s`, the run took 30.03 s). Each caught by an assertion, not a timeout. This supersedes the earlier "missed by `readme_claims` alone" note for these two only when the client's own tests are the test command.
 
-### `adapter.rs` shutdown mutant: still timeout, unconfirmed (limit 150 s) (2026-12-27)
+### `adapter.rs` shutdown mutant: timeout, baseline of the same command run three times (2026-12-27)
 
-The mutant `RunningServer::shutdown -> Ok(())` ended in a timeout, which is not an assertion kill. It counts as detected only when the unmutated baseline of the same command never hangs. A first check at `155851e` used a different command (`-p httpant-server -p httpant-conformance --test readme_claims`, test exe already built): test time 33.06, 33.03 and 33.05 s, 22 passed, none hung. That is **not** the mutation run's command (`cargo test --verbose --package=httpant-server@0.11.0 -p httpant-conformance --test readme_claims`, whose step also compiles the conformance test crate: baseline 95 s build + 129 s test, 21 passed in 33.05 s of test time), so it does not settle this mutant, which stays **unconfirmed** until the exact command has been run three times; that rerun is in progress.
+The mutant `RunningServer::shutdown -> Ok(())` ended in a timeout at a 150 s limit, which is not an assertion kill. It counts as detected only when the unmutated baseline of the same command never hangs. A first check used a different command (`-p httpant-server -p httpant-conformance ...`) and does not count. The same command as the mutation run, `cargo test --package=httpant-server@0.11.0 -p httpant-conformance --test readme_claims` (preceded by `cargo test --no-run --package=httpant-server@0.11.0`, as `cargo-mutants` does), was then run three times at `155851e`, 22 passed each time:
+
+| run | step 1 (`--no-run`) | step 2 (the test command), wall | test time inside it |
+|---|---|---|---|
+| 1 | 73 s | 50 s | 33.05 s |
+| 2 | 2 s | 36 s | 33.10 s |
+| 3 | 3 s | 35 s | 33.07 s |
+
+None hung. Limits of this check: `CARGO_TARGET_DIR` was set per run but the build-slot wrapper used one shared target directory for all three (every path read `C:/cb/a3`), so runs 2 and 3 did not recompile the conformance test crate; run 1 did. The mutation run's own baseline was 129 s for the same step, so that step has been seen at 129 s under load but not reproduced here (35 to 50 s). Against the 150 s limit the largest baseline seen is 129 s, a ratio of 1.16, thin; against these three runs the ratio is 3.0 or more. Verdict by the rule (same command, never hung): **timeout, counted as detected, not an assertion kill, margin thin against the 129 s reading**.
 
 ### Not run yet
 
