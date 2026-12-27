@@ -53,7 +53,7 @@ The default build serves on hyper and needs no feature and no C compiler (it doe
 |---|---|
 | `axum`, `actix-web`, `poem`, `salvo`, `warp` | serve on that web library instead of hyper (see [Choose the web library](#choose-the-web-library)) |
 | `tls` | terminate TLS in the server (rustls; not on warp, see [What it does not do](#what-it-does-not-do-yet)) from a `CertSource` (a trait, `httpant::server::CertSource`) you provide |
-| `http2` | HTTP/2 over TLS (needs `tls` for that; actix-web has no HTTP/2); cleartext HTTP/2 only by `Server::h2c(true)`, below |
+| `http2` | HTTP/2 over TLS (needs `tls` for that; actix-web is served without HTTP/2 here, see below); cleartext HTTP/2 only by `Server::h2c(true)`, below |
 | `https` | the client calls `https://` URLs |
 
 `tls` and `https` compile AWS-LC, a C library, so those builds need a C compiler (see [What you get](#what-you-get)). A later example that
@@ -63,7 +63,7 @@ each a whole program: put one in `src/main.rs`, or in `src/bin/<name>.rs` and ru
 ## Routes, request bodies and limits
 
 A path parameter is written `:name` (not `{name}`, which is matched as literal text), a final `*name` takes the rest of the path, and a handler
-that needs the body takes the `Request`:
+that needs the raw body takes the `Request` (a JSON or form body can be taken as `Json<T>` or `Form<T>` instead, below):
 
 ```rust
 use httpant::server::Limits;
@@ -384,7 +384,7 @@ async fn main() -> httpant::Result<()> {
 
 **`http2` without `tls`** builds and runs: the feature adds HTTP/2 over TLS when `tls` is on, and without `tls` the server stays cleartext. A cleartext
 listener on hyper, axum, poem or salvo serves HTTP/1.1 only, until you ask for HTTP/2 by prior knowledge (h2c) with `Server::h2c(true)` (needs `http2`); HTTP/1.1 clients are served
-either way. warp cannot refuse it, so it serves h2c whether or not you ask. actix-web has no HTTP/2: `h2c(true)` makes `bind` fail with `Error::H2cNotSupported` instead of
+either way. warp cannot refuse it, so it serves h2c whether or not you ask. actix-web is served without HTTP/2 (its own HTTP/2 needs the `h2` 0.3 line, left off for the advisory under What it does not do): `h2c(true)` makes `bind` fail with `Error::H2cNotSupported` instead of
 serving HTTP/1.1 where you asked for h2c. Run with only `http2` on, one adapter at a time (`tests/h2c.rs`): on hyper, axum, poem and salvo h2c is off by default and HTTP/1.1 is unaffected,
 and a real HTTP/2 client is served once `h2c(true)` is set; warp and actix-web behave as just said.
 
