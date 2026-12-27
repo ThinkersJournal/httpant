@@ -51,7 +51,7 @@ Client adapters, measured by the client cases against a raw-TCP peer (`client_su
   - **warp: `yes` by default, and that cannot be turned off.** warp's accept path is private (`Accept` is in a private module), so HTTPAnt cannot
     stand between the connection and warp's hyper-util builder. Declared as `h2c_refusable: No`; the day a warp release makes the trait
     nameable, the capability flips and this row changes. Behind an edge, a program on warp therefore accepts h2c on its cleartext port.
-  Without the `http2` feature no adapter serves h2c, and `h2c(true)` is the named error everywhere.
+  Without the `http2` feature of `httpant-server` no adapter but warp serves h2c, and `h2c(true)` is the named error everywhere (`tests/h2c_without_http2.rs`); warp answers the preface with HTTP/2 whatever the build, because its accept path is private (read and run 2026-12-27, warp 0.4.4).
 - *non-`Send` handlers*: declared, and held to its declaration by case 24 (`Server::local_route`). `yes` (actix-web only): the handler runs on the
   worker thread that owns its state and is inside every wrapper a `Send` route is inside; `no`: a server with a local route refuses to start
   with `LocalHandlersNotSupported`. `docs/ACTIX-ADAPTER-NOTES.md`.
