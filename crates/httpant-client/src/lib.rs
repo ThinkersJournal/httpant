@@ -1783,4 +1783,13 @@ mod tests {
             }
         }
     }
+
+    /// The premise of the `resolve_location` argument in `docs/MUTATION.md` (`lib.rs:536`, the `uri.authority().is_some()` guard): a URL that has
+    /// a scheme and no host does not parse, so the guard can never be what refuses one. If `http` ever parses these, that argument is void.
+    #[test]
+    fn a_url_with_a_scheme_and_no_host_does_not_parse_as_a_uri() {
+        for text in ["http://", "https://", "http:///x", "https://?q=1", "http://#f"] {
+            assert!(text.parse::<Uri>().is_err(), "{text:?} parsed");
+        }
+    }
 }

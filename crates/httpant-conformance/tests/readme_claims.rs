@@ -9,7 +9,7 @@ use std::time::Duration;
 use httpant_client::Client;
 use httpant_core::http::StatusCode;
 use httpant_core::{Error, IntoResponse, PathParams, Request, Response};
-use httpant_server::{Limits, Origin, Server, TrustedProxies};
+use httpant_server::{Limits, Origin, Server, ServeOptions, TrustedProxies};
 
 const IDS: &[&str] = &["hyper", "axum", "actix-web", "poem", "salvo", "warp"];
 
@@ -131,7 +131,7 @@ async fn an_unknown_method_is_never_answered_as_get_on_every_adapter() {
 }
 
 /// "Safe defaults ...: request target (path and query) 8 KiB, 64 header fields, 16 KiB of headers, body 2 MiB (`Limits`)": the numbers, then the enforcement on every
-/// adapter. (The 30 s is checked as a constant and wired by `adapter.rs`; waiting it out is not run.)
+/// adapter. (The 30 s is checked as a constant, and that `ServeOptions::new` starts with it; waiting it out is not run.)
 #[test]
 fn the_readme_default_numbers_are_the_defaults() {
     let d = Limits::default();
@@ -142,6 +142,27 @@ fn the_readme_default_numbers_are_the_defaults() {
     assert_eq!(
         httpant_server::DEFAULT_SHUTDOWN_GRACE,
         Duration::from_secs(30)
+    );
+}
+
+/// The 30 s default is what a fresh `ServeOptions` carries, and the two setters replace it (no wait is involved).
+#[test]
+fn a_new_serve_options_carries_the_default_grace_and_the_setters_replace_it() {
+    let listener = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    assert_eq!(
+        ServeOptions::new(listener()).grace().period(),
+        Some(Duration::from_secs(30))
+    );
+    assert_eq!(
+        ServeOptions::new(listener())
+            .shutdown_grace(Duration::from_secs(5))
+            .grace()
+            .period(),
+        Some(Duration::from_secs(5))
+    );
+    assert_eq!(
+        ServeOptions::new(listener()).no_shutdown_grace().grace().period(),
+        None
     );
 }
 

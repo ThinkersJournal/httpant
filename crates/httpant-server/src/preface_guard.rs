@@ -372,6 +372,30 @@ mod tests {
         }
     }
 
+    /// A client that sends part of a request and then goes quiet gets what it sent at once: the guard never holds bytes back to wait for more.
+    /// Polled once with a waker that does nothing, so no clock is involved: `Pending` here would be a delay.
+    #[test]
+    fn a_slow_client_is_not_held_back_whether_or_not_its_bytes_could_still_become_the_preface() {
+        use std::task::{Context, Waker};
+        for sent in [&b"GE"[..], b"P", b"PRI * HT"] {
+            let (mut client, server) = duplex(64);
+            let mut guarded = GuardedIo::new(server);
+            // The client is still connected and sends nothing more.
+            let mut writer = std::pin::pin!(client.write_all(sent));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(writer.as_mut().poll(&mut cx).is_ready());
+            let mut storage = [0u8; 64];
+            let mut buf = ReadBuf::new(&mut storage);
+            let polled = Pin::new(&mut guarded).poll_read(&mut cx, &mut buf);
+            assert!(
+                matches!(polled, Poll::Ready(Ok(()))),
+                "{:?} was held back",
+                String::from_utf8_lossy(sent)
+            );
+            assert_eq!(buf.filled(), sent);
+        }
+    }
+
     #[tokio::test]
     async fn a_connection_that_ends_inside_the_preface_start_is_not_an_error() {
         let (got, end) = read_all(&[b"PRI * HT"]).await;
