@@ -47,7 +47,7 @@ Client adapters, measured by the client cases against a raw-TCP peer (`client_su
   text, a closed connection or silence. Measured 2026-11-01 with the `http2` feature on:
   - **hyper, axum, poem, salvo:** `no` by default, `yes` when asked. axum, poem and salvo have no setting for it in their libraries; HTTPAnt
     stands between the connection and the library and ends a connection that begins with the preface (`preface_guard.rs`), unless asked.
-  - **actix-web:** `no`, and asking is an error at start that names h2c (it has no HTTP/2, RUSTSEC-2026-0258, row 15).
+  - **actix-web:** `no`, and asking is an error at start that names h2c (httpant serves actix-web without HTTP/2: its HTTP/2 needs the `h2` 0.3 line, RUSTSEC-2026-0258, row 15).
   - **warp: `yes` by default, and that cannot be turned off.** warp's accept path is private (`Accept` is in a private module), so HTTPAnt cannot
     stand between the connection and warp's hyper-util builder. Declared as `h2c_refusable: No`; the day a warp release makes the trait
     nameable, the capability flips and this row changes. Behind an edge, a program on warp therefore accepts h2c on its cleartext port.
