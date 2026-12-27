@@ -440,3 +440,20 @@ Round 7 (README at `4c5dd6e`, fresh Sonnet reader, README only, nothing run): 57
 - **Not a gap (55):** 1, 3, 4, 6, 7, 8, 11, 12, 16, 17, 20, 21, 23, 26, 28, 30, 32, 33, 34, 35, 36, 37, 41, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 58, 61, 64, 66, 68, 70, 74, 75, 84, 90, 91, 93, 94, 95, 98, 99, 100, 102, 105, 106, 107, 109. Checked by a run or by code: 17, 36, 41, 91, 93, 95 (the README doctests compile and pass, 22 ok at this commit), 37 (row 56 test), 56 (the `adapter_id` doctest), 84 (`add_root_pem` takes `impl AsRef<[u8]>`, so a `String` works). The other 46 are checked by re-reading the README text, which already answers the item or whose answer is standard Rust.
 
 Stop rule for round 9 (pm-ants): verified-real 0, or two equal counts of the same kind with a reason.
+
+**The 44 real-low, one reason each (none fixed in this PR; they are ROADMAP row 58):**
+- A forward reference or a term used before it is explained (9): 2, 9, 19, 48, 62, 72, 86, 97, 110.
+- An unstated default or meaning (6): 14, 15, 65, 73, 76, 104.
+- A missing example or API detail (20): 5, 22, 29, 43, 59, 60, 69, 71, 77, 78, 79, 81, 82, 87, 89, 92, 96, 101, 103, 111.
+- A behaviour the README does not show and no run here has shown (9): 18, 24, 27, 39, 40, 44, 49, 63, 67.
+Why not fixed: each one is answerable from the guide or the API docs, and answering all 44 in the README would add dozens of sentences to a file that is already about 27 KB.
+
+**Spot-check of the 46 text-only not-a-gap items, by code or run (read 2026-12-27, branch `0d34835`):** 3 (`response.rs:51`, the impl is for `&'static str` only), 4 (`response.rs:116`, `Result<T, E>` needs both `IntoResponse`), 12 (`router.rs:587`, a test that `{x}` is a literal segment), 16 (`body.rs:135`, `text(limit)` returns `Result<String>`), 20 (`adapter.rs:230`, `shutdown(mut self)` consumes the server), 35 (`httpant-core/src/lib.rs:37`, `Request` is `http::Request<Body>`), 54 (`httpant-server/src/lib.rs:189-197`, the adapter ids are the feature names), 70 (`lib.rs:59`, `Origin` is re-exported), 107 (`no_h2_0_3_is_in_the_lockfile`, in the 22 passing `readme_claims`). Nine of the ten asked for; item 105 (warp refuses a TLS acceptor by name) was not confirmed in that pass. All nine agreed with the README.
+
+### Run 12, round 9 (README at `0d34835`, one fresh Sonnet reader, README only; classification mine)
+
+The brief was narrower than round 8's (contradictions, wrong claims, undefined terms and broken examples only), so 33 items against round 8's 111 is not a comparison. **33 items: 0 real + 23 duplicate of a round-8 item + 4 new real-low + 6 new not-a-gap = 33.**
+- Duplicates of round 8 (23): 2, 3, 5, 7, 9, 11, 12, 13, 15, 16, 17, 18, 19, 21, 23, 24, 25, 26, 27, 28, 30, 31, 32.
+- New real-low (4): 6 (the two return-type lists differ in length), 8 (a `State<T>` nobody gave: the README does not say it is a runtime `500`; the core test `state_nobody_gave_is_500_and_the_handler_does_not_run` shows it), 20 (what a `None` server name means), 22 ("left off" against the `Cargo.lock` remark).
+- New not a gap (6): 1, 4, 10, 14, 29, 33.
+- **Stop rule met: verified-real 0 in round 9.** The caveat stays: the brief changed between rounds, so this is not a like-for-like drop; the fixes after `f6e737d` were read in this round (it read `0d34835`); and 0 real is my classification of 33 items from one reader.

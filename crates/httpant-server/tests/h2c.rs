@@ -120,7 +120,7 @@ async fn warp_serves_h2c_whether_or_not_it_was_asked_for() {
     }
 }
 
-/// actix-web has no HTTP/2, so it always refuses, and asking for h2c is an error that names it, not a quiet HTTP/1.1 server.
+/// actix-web is served without HTTP/2, so it always refuses, and asking for h2c is an error that names it, not a quiet HTTP/1.1 server.
 #[cfg(feature = "actix-web")]
 #[tokio::test]
 async fn actix_web_refuses_h2c_and_cannot_be_asked_for_it() {

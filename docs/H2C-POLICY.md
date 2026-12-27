@@ -20,7 +20,7 @@ origin only if the origin accepts h2c. Over TLS, HTTP/2 is chosen by ALPN and is
 |---|---|---|
 | hyper | **no** (`http1_only()` is set on a cleartext connection, `hyper_adapter.rs`, a deliberate choice) | measured, and read |
 | axum | yes | measured |
-| actix-web | no (no HTTP/2 at all, `http2: no`) | measured |
+| actix-web | no (httpant serves it without HTTP/2, `http2: no`) | measured |
 | poem | yes | measured |
 | salvo | yes (its connection builder detects the preface on any stream once its own `http2` feature is on; it moved from `no` to `yes` when 0.5.14 turned that on) | measured |
 | warp | yes | measured |
@@ -67,7 +67,7 @@ cleartext listener accept the prior-knowledge preface. An adapter that cannot do
   today** (the default flips for them); they add one call. hyper and actix-web users see no change unless they turn it on.
 - **Cost:** a code change per adapter and the same unread question as option A for the four libraries whose builders must be told to
   refuse by default (so "off" is as hard as in A); hyper's side is small (`http1_only()` only when the flag is off). actix-web answers by
-  name (it has no HTTP/2). Cases needed: default-off refuses on all, on accepts where declared, and the limits/redirect/ACME/Origin wrappers still apply over h2c
+  name (httpant serves it without HTTP/2). Cases needed: default-off refuses on all, on accepts where declared, and the limits/redirect/ACME/Origin wrappers still apply over h2c
   (the unmeasured row above becomes measured).
 - **Gain:** edge users who want h2c to the origin can have it, deliberately, with the protections held by a case.
 
@@ -96,7 +96,7 @@ Read from the sources in `~/.cargo/registry` at the versions in `Cargo.lock` (ax
 
 What this means for the build step: a **default-off switch is plausible on axum, poem and salvo** by wrapping their accept path so a connection whose
 first bytes are the preface is refused before the library sees them (one shared helper, not three), **not possible on warp** with warp 0.4.3, and
-already so on hyper (`http1_only`) and actix-web (no HTTP/2). Warp would then be declared `h2c: yes` (it cannot be turned off) and the matrix
+already so on hyper (`http1_only`) and actix-web (served without HTTP/2). Warp would then be declared `h2c: yes` (it cannot be turned off) and the matrix
 and `README` must say so plainly. The wrapper has a cost to measure when built: every cleartext connection pays a read of up to 24 bytes before the
 library sees it, and a slow client that sends fewer than 24 bytes must not be held longer than the library would have held it (the library's own
 header timeout, if any, starts later). That is the case the build must add a mutant for.
