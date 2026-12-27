@@ -211,6 +211,15 @@ The mutant `RunningServer::shutdown -> Ok(())` ended in a timeout at a 150 s lim
 
 None hung. Limits of this check: `CARGO_TARGET_DIR` was set per run but the build-slot wrapper used one shared target directory for all three (every path read `C:/cb/a3`), so runs 2 and 3 did not recompile the conformance test crate; run 1 did. The mutation run's own baseline was 129 s for the same step, so that step has been seen at 129 s under load but not reproduced here (35 to 50 s). Against the 150 s limit the largest baseline seen is 129 s, a ratio of 1.16, thin; against these three runs the ratio is 3.0 or more. Verdict by the rule (same command, never hung): **timeout, counted as detected, not an assertion kill, margin thin against the 129 s reading**.
 
+### The four remaining client mutants: read again, none has a test that tells it apart (2026-12-27)
+
+Read at `155851e`, not run; each is **reasoned equivalent, not proven**, except the last, which is not testable in CI.
+
+- `lib.rs:528` `out.len() > 1` to `>= 1` in `remove_dot_segments`: the only difference is when `out` is exactly `[""]` (the root). The mutant pops it, the original keeps it. Traced by hand: `/../x` gives `[""]` then `..` then `x`: original `["","x"]` = `/x`; mutant `["x"]` = `x`, and the final `starts_with('/')` fix-up inserts `/`, so `/x`. `/..` (last): original `["",""]` = `/`; mutant `[]` then the `last` push `[""]` = `` then the fix-up makes `/`. `/a/../../x`: original `/x`, mutant `x` then `/x`. The fix-up on `joined` makes every case the same string.
+- `lib.rs:506` `uri.authority().is_some()` guard to `true` in `resolve_location`: it needs a `Uri` with a scheme and no authority, which `http::Uri` does not parse.
+- `guard.rs:77` `||` to `&&` in `private_v6`: `::` and `::1` are caught by the clauses after it.
+- `guard.rs:188` match guard to `true` in `GuardConnector::call`: it needs a connection that really reaches a public address; a test that does so needs the network, which CI does not use (row 54 ruling), so **not testable in CI** (a hand check only).
+
 ### Not run yet
 
 Nothing is left unrun in the five files named above; the reruns marked "queued" are the only open item. Unix-only `check_open_files` mutants (`connections.rs`) need a Linux run.
