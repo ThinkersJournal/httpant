@@ -74,6 +74,9 @@ impl ServerAdapter for WarpAdapter {
                 .and(warp::path::full())
                 .and(warp::query::raw().or(warp::any().map(String::new)).unify())
                 .and(warp::header::headers_cloned())
+                // Over HTTP/2 the host arrives as `:authority`, not as a `Host` header; the other adapters hand it on in the request's URI, so
+                // warp's is read here and given the same place (a rejected or absent one is `None`: that changes nothing for HTTP/1.1).
+                .and(warp::host::optional().or(warp::any().map(|| None)).unify())
                 .and(warp::addr::remote())
                 .and(warp::body::stream())
                 .and_then(
@@ -81,6 +84,7 @@ impl ServerAdapter for WarpAdapter {
                           path: warp::path::FullPath,
                           query: String,
                           headers: HeaderMap,
+                          authority: Option<http::uri::Authority>,
                           peer: Option<std::net::SocketAddr>,
                           body| {
                         let svc = shared
@@ -89,7 +93,16 @@ impl ServerAdapter for WarpAdapter {
                             .clone();
                         async move {
                             Ok::<_, Infallible>(
-                                handle(svc, method, path, query, headers, peer, body).await,
+                                handle(
+                                    svc,
+                                    method,
+                                    target(&path, &query),
+                                    headers,
+                                    authority,
+                                    peer,
+                                    body,
+                                )
+                                .await,
                             )
                         }
                     },
@@ -109,12 +122,21 @@ impl ServerAdapter for WarpAdapter {
     }
 }
 
+/// The request target: the path, and the query after a `?` when there is one.
+fn target(path: &warp::path::FullPath, query: &str) -> String {
+    if query.is_empty() {
+        path.as_str().to_owned()
+    } else {
+        format!("{}?{query}", path.as_str())
+    }
+}
+
 async fn handle<S, B>(
     svc: BoxService,
     method: Method,
-    path: warp::path::FullPath,
-    query: String,
+    target: String,
     headers: HeaderMap,
+    authority: Option<http::uri::Authority>,
     peer: Option<std::net::SocketAddr>,
     body: S,
 ) -> warp::reply::Response
@@ -122,11 +144,6 @@ where
     S: Stream<Item = std::result::Result<B, warp::Error>> + Send + 'static,
     B: bytes::Buf + 'static,
 {
-    let target = if query.is_empty() {
-        path.as_str().to_owned()
-    } else {
-        format!("{}?{query}", path.as_str())
-    };
     let declared = headers
         .get(http::header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
@@ -135,6 +152,13 @@ where
         let mut res = warp::reply::reply().into_response();
         *res.status_mut() = http::StatusCode::BAD_REQUEST;
         res
+    };
+    // No `Host` header and an authority: an HTTP/2 request. Its URI carries the authority, as it does on the other adapters.
+    let target = match &authority {
+        Some(authority) if !headers.contains_key(http::header::HOST) => {
+            format!("http://{authority}{target}")
+        }
+        _ => target,
     };
     let Ok(uri) = target.parse::<Uri>() else {
         return bad_request();
