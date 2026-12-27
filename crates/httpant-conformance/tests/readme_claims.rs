@@ -9,7 +9,7 @@ use std::time::Duration;
 use httpant_client::Client;
 use httpant_core::http::StatusCode;
 use httpant_core::{Error, IntoResponse, PathParams, Request, Response};
-use httpant_server::{Limits, Origin, Server, ServeOptions, TrustedProxies};
+use httpant_server::{Limits, Origin, ServeOptions, Server, TrustedProxies};
 
 const IDS: &[&str] = &["hyper", "axum", "actix-web", "poem", "salvo", "warp"];
 
@@ -161,7 +161,10 @@ fn a_new_serve_options_carries_the_default_grace_and_the_setters_replace_it() {
         Some(Duration::from_secs(5))
     );
     assert_eq!(
-        ServeOptions::new(listener()).no_shutdown_grace().grace().period(),
+        ServeOptions::new(listener())
+            .no_shutdown_grace()
+            .grace()
+            .period(),
         None
     );
 }
