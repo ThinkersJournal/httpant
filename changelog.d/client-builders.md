@@ -8,4 +8,6 @@ The capability matrix said no adapter serves cleartext HTTP/2 without the `http2
 
 warp's h2c declaration now matches what it serves.
 
+With the `http2` feature off, `Server::h2c(true)` on a warp server is now accepted instead of returning the named error, because warp serves cleartext HTTP/2 in every build.
+
 The HTTPS redirect now works for a warp server serving cleartext HTTP/2.
